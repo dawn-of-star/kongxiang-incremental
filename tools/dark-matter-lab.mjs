@@ -166,6 +166,56 @@ if (check) {
     ck("买 4 个扣 40（1+3+9+27）", buyDarkMatter(s, 4) === 4 && s.eternityPoints.toNumber() === 60 && s.eternityDarkMatter === 4,
       `EP=${num(s.eternityPoints)}｜n=${s.eternityDarkMatter}`);
     ck("未解锁 ⇒ 买不了（即使 EP 巨量）", buyDarkMatter(mk({ eternities: 3, ep: 1e9 }), 1) === 0);
+
+    // ══════════════════════════════════════════════════════════
+    // ★★★ 2026 修 bug 的回归守卫（用户：「1 维持性能 2 也要确保能正常工作」）
+    //   病根：旧 `darkMatterAffordableIn` **无条件**逐级循环，次数 ∝ log10(EP)
+    //     EP=1e5000 ⇒ 10,480 次（实测 58ms/次渲染）｜EP=1e1e8 ⇒ ≈2.1e8 次（页面冻死）
+    //   现在：k ≤ 256 逐级真价（与旧实现逐字等价）；k > 256 闭式括界 + 二分（O(log k)）
+    // ══════════════════════════════════════════════════════════
+    // ① 等价性：小池子必须与"逐级真价"的朴素实现**逐个相等**（含 256/257 这个分界）
+    const naiveAfford = (n, pool) => {
+      if (pool.lt(darkMatterPriceAt(n))) return 0;
+      let sumA = D(0);
+      let kA = 0;
+      for (;;) {
+        const p = darkMatterPriceAt(n + kA);
+        if (sumA.add(p).gt(pool)) return kA;
+        sumA = sumA.add(p);
+        kA++;
+        if (kA > 200000) return kA;
+      }
+    };
+    const eqPairs = [];
+    for (const n of [0, 1, 3, 20]) for (const j of [1, 2, 5, 10, 40, 200, 256, 257, 300]) eqPairs.push([n, j]);
+    const eqBad = eqPairs.filter(([n, j]) => {
+      const pool = darkMatterCostFor(n, j);
+      return darkMatterAffordableIn(n, pool) !== j || naiveAfford(n, pool) !== j;
+    });
+    ck("★ 新实现 == 旧逐级实现（36 组，含 256/257 分界）", eqBad.length === 0,
+      eqBad.length ? `不一致：${JSON.stringify(eqBad.slice(0, 4))}` : "36/36");
+
+    // ② 性能：EP=1e1e8 必须 O(1)（旧实现要 2.1e8 次循环 ⇒ 页面直接冻死）
+    const tBig = performance.now();
+    const kBig = darkMatterAffordableIn(0, D("1e1e8"));
+    const msBig = performance.now() - tBig;
+    ck("★ EP=1e1e8 买满 < 50ms 且 = 209,590,328", kBig === 209590328 && msBig < 50,
+      `${kBig}｜${msBig.toFixed(1)}ms`);
+
+    // ③ 同源：大 k 下"买满说 k 个"与"实际总价"必须自洽（否则就是显示 ≠ 实发）
+    const sameSrc = ["1e500", "1e1000", "1e5000", "1e1e8"].every((e) => {
+      const pool = D(e);
+      const k = darkMatterAffordableIn(0, pool);
+      return darkMatterCostFor(0, k).lte(pool) && darkMatterCostFor(0, k + 1).gt(pool);
+    });
+    ck("★ 大 k 自洽：S(k) ≤ pool < S(k+1)（1e500/1e1000/1e5000/1e1e8）", sameSrc);
+
+    // ④ 脏档不许卡死，也不许瞎猜
+    const tDirty = performance.now();
+    const dirty = [D(NaN), D(Infinity), D(0), D(0.5)].map((p) => darkMatterAffordableIn(0, p));
+    ck("★ 脏池（NaN/∞/0/0.5）⇒ 0 且 < 10ms",
+      dirty[0] === 0 && dirty[1] === 0 && dirty[2] === 0 && dirty[3] === 0 && performance.now() - tDirty < 10,
+      JSON.stringify(dirty));
   }
 
   console.log("\n── ⑧ 存档：往返 + ★ 旧档撞车守卫 + 脏数据 ──");

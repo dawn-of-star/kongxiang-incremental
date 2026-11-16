@@ -223,15 +223,47 @@ export function darkMatterPriceAt(n) {
 }
 
 /**
+ * 逐级总价 / 买满个数的 **O(k) 段**上限。
+ *
+ * ★★★ 2026 修 bug（用户：`renderDarkMatter` 每帧 145ms ⇒ "网页卡死"）：
+ *   旧实现**无条件**逐级循环，而循环次数 ∝ `log10(EP)`：
+ *     EP=1e500 ⇒ 1,048 次（≈10ms）｜1e5000 ⇒ 10,480 次（≈58ms）｜**1e1e8 ⇒ ≈2.1e8 次（页面直接冻死）**
+ *   原因是旧注释里的假设「可买个数只有几十量级」只对"EP 只有几百"成立 ✗
+ *   ⇒ 超过这个阈值就走**闭式**（见 `darkMatterCostSum`），阈值内仍逐级真价 ✓
+ *   阈值取 256：真实购买永远在这个范围（40 EP 买 4 个、1145 EP 买 7 个），
+ *   所以**正常路径的行为一个字都没变** ✓
+ */
+const EXACT_K_MAX = 256;
+
+/**
+ * `count` 起连续 `k` 个的**等比闭式和**：`costBase·r^n·(r^k−1)/(r−1)`。
+ *
+ * ⚠️ 幂用 `powExactInt`（反复平方、整数尾数）而不是 `Decimal.pow`
+ *   —— 与 `darkMatterPriceAt` **同源**，避免"探针价 ≠ 实发价"那类坑 ✓
+ * ⚠️ `powExactInt` 内部是 32 位位运算 ⇒ `k` 超过 2^32 会回绕 ⇒ 大 k 换 `Decimal.pow` ✓
+ */
+function darkMatterCostSum(count, k) {
+  if (k <= 0) return new Decimal(0);
+  const { costBase, costMult } = DARK_MATTER;
+  const powR = (e) => (e > 4e9 ? new Decimal(costMult).pow(e) : powExactInt(costMult, e));
+  const a = new Decimal(costBase).mul(powR(count));
+  return a.mul(powR(k).sub(1)).div(costMult - 1);
+}
+
+/**
  * 从 `count` 起连续买 `k` 个的**真实总价**（= 逐级价之和）。
  *
- * ⚠️ 刻意**不用几何闭式**：本项目已有两次教训（`epMult` 的
+ * ⚠️ 小 k（≤ `EXACT_K_MAX`）**刻意不用几何闭式**：本项目已有两次教训（`epMult` 的
  *   `488281.0000000004`、"改首价"时少算 1 级）都出自"闭式 + 浮点/Decimal 幂"
- *   ⇒ 改成**逐级累加真价** ✓（`buyEpMult` 与 `ipDoubleCostFor` 都是这个做法）
+ *   ⇒ 逐级累加真价 ✓（`buyEpMult` 与 `ipDoubleCostFor` 都是这个做法）
+ * ★ 大 k 必须用闭式：EP 极大时 k 能到 1e8 量级，逐级累加会**把页面算死** ✗
+ *   ⇒ 那是**同一个函数** `darkMatterCostSum`，与 `darkMatterAffordableIn` 大 k 分支**同源**
+ *     ⇒ "买满说 k 个"与"实际扣的钱"永远一致 ✓
  */
 export function darkMatterCostFor(count, k) {
   const n = Math.max(0, Math.floor(Number(count) || 0));
   const m = Math.max(0, Math.floor(Number(k) || 0));
+  if (m > EXACT_K_MAX) return darkMatterCostSum(n, m);
   let sum = new Decimal(0);
   for (let i = 0; i < m; i++) sum = sum.add(darkMatterPriceAt(n + i));
   return sum;
@@ -240,28 +272,63 @@ export function darkMatterCostFor(count, k) {
 /**
  * `count` 起、池子为 `pool` 时能**连续买几个**（"买满"用）。
  *
- * 实现 = 本项目认可的**解析上界 + 逐级核减**（`ipDoubleAffordableIn` 同款）：
- *   ① 上界：把序列当纯等比 ⇒ `costBase·r^(n+k) ≤ pool` ⇒ `k ≤ log_r(pool/costBase)`
- *      ⚠️ 该式**忽略 `−n`**（那只会让上界更大）⇒ 保证**只高估、不低估** ✓
- *   ② 逐级核减：用**真价**累加，超了就停 ⇒ 精确 ✓
- * 规模：`costMult` 每级 ×3~5 ⇒ 可买个数只有**几十**量级（不是 `epMult` 那种 5000 级）
- *   ⇒ O(k) 的逐级循环对"每帧 2 次"完全够用，**不需要** `epMult` 那套缓存 ✓
+ * ── 小 k（≤ `EXACT_K_MAX`）──
+ *   解析上界 + **逐级核减**（`ipDoubleAffordableIn` 同款）：
+ *     ① 上界：等比 ⇒ `costBase·r^(n+k) ≤ pool` ⇒ `k ≤ log_r(pool/costBase)`（只高估不低估）
+ *     ② 逐级累加真价，超了就停 ⇒ 精确 ✓
+ *
+ * ── 大 k ──
+ *   闭式候选 `k₀ = log_r(1 + pool·(r−1)/first)` ⇒ **指数扩界 + 二分**，
+ *   每步只用 `darkMatterCostSum`（O(log k)，不随 k 线性增长）✓
+ *   二分是**自校正**的：候选估歪了也会被括住，不依赖"上界猜得准" ✓
+ *   ⚠️ 大 k 分支的结果与 `darkMatterCostFor` 的大 k 分支**同源同值** ⇒ 显示 == 实发 ✓
  */
 export function darkMatterAffordableIn(count, poolDecimal) {
   const n = Math.max(0, Math.floor(Number(count) || 0));
   const pool = poolDecimal instanceof Decimal ? poolDecimal : new Decimal(poolDecimal || 0);
-  if (pool.lt(darkMatterPriceAt(n))) return 0;
-  const { costBase, costMult } = DARK_MATTER;
+  const first = darkMatterPriceAt(n);
+  if (pool.lt(first)) return 0;
+
+  const { costMult } = DARK_MATTER;
   const rLog = Math.log10(costMult);
-  const poolLog = pool.log10().toNumber();
-  const kUB = Math.max(1, Math.ceil((poolLog - Math.log10(costBase)) / rLog) + 2);
-  let sum = new Decimal(0);
-  let k = 0;
-  for (let i = 0; i < kUB; i++) {
-    const price = darkMatterPriceAt(n + k);
-    if (sum.add(price).gt(pool)) break;
-    sum = sum.add(price);
-    k++;
+  // 等比闭式解（连续形式）：1 + pool·(r−1)/first = r^k
+  const ratio = pool.mul(costMult - 1).div(first).add(1);
+  const kEst = Math.max(0, Math.floor(ratio.log10().toNumber() / rLog));
+  if (!Number.isFinite(kEst)) return 0;        // 坏档（pool = ∞/NaN）⇒ 不猜、也不卡
+
+  // ── 小 k：逐级真价（与旧实现逐字等价）──
+  if (kEst <= EXACT_K_MAX) {
+    let sum = new Decimal(0);
+    let k = 0;
+    while (k < EXACT_K_MAX) {
+      const price = darkMatterPriceAt(n + k);
+      if (sum.add(price).gt(pool)) return k;
+      sum = sum.add(price);
+      k++;
+    }
+    // 恰好买到阈值仍买得起 ⇒ 交给闭式继续（极罕见，但必须接住）
+    return affordableLarge(n, pool, EXACT_K_MAX * 2);
   }
-  return k;
+
+  // ── 大 k：闭式括界 + 二分 ──
+  return affordableLarge(n, pool, kEst);
+}
+
+/** 闭式求最大可买数：先找到可行/不可行的一对界，再二分（每步只调 `darkMatterCostSum`） */
+function affordableLarge(n, pool, kEst) {
+  // ① 可行下界：闭式候选可能高估 1~2 级 ⇒ 用真和往下退（退到 0 就一定可行）
+  let lo = Math.max(0, Math.floor(kEst));
+  let guard = 0;
+  while (lo > 0 && darkMatterCostSum(n, lo).gt(pool) && guard++ < 64) lo = Math.floor(lo / 2);
+  // ② 不可行上界：从 lo+1 起倍增（两倍关系保证很快越过）
+  let hi = lo + 1;
+  guard = 0;
+  while (darkMatterCostSum(n, hi).lte(pool) && guard++ < 64) { lo = hi; hi *= 2; }
+  // ③ 二分到相邻
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (darkMatterCostSum(n, mid).lte(pool)) lo = mid;
+    else hi = mid;
+  }
+  return lo;
 }

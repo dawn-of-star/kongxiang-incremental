@@ -39,6 +39,8 @@ import { BASE, COLLAPSE, DE_MILESTONES, DE_UPGRADES, REPEATABLE, VOID_UPGRADES, 
   ipDoubleCostFor,
   // ★★★ 2025：永恒升级「永恒增幅」断言要用（第三层设计稿 33~35 行）
   epMultPriceAt, epMultAffordableIn, epMultFactor, eternityPointGain, ETERNITY, ETERNITY_UPGRADES,
+  // ★★★ 2026：暗物质「买满」的性能回归断言要用（病态大池不许 O(k)）
+  darkMatterAffordableIn,
   // ★★★ 2025：可重复梦想升级（「离线时长扩展」= 离线时间上限）断言要用
   DREAM_UPGRADES, DREAM_BY_ID, dreamUpgradeLevelOf, dreamUpgradeCostAt, offlineCapSeconds,
   // ★★★ 2025：永恒里程碑 em2（neko 加成翻倍）断言要用
@@ -1269,6 +1271,17 @@ console.log();
     }
     timeIt("ipDoubleAffordableIn(0,1e1000)", () => ipDoubleAffordableIn(0, new Decimal("1e1000")));
     timeIt("ipDoubleCostFor(0,200)", () => ipDoubleCostFor({ ipDoubleLevel: 0 }, 200));
+
+    // ★★★ 2026：**病态大池必须 O(1)**（用户报「网页卡死」的真凶之一）
+    //   旧实现：`kUB ∝ log10(pool)` ⇒ EP=1e1e8 时要循环 **1.4e8 次**（实测 32 秒）
+    //     而 `epMultAffordableIn` 在**买满之后**必然重算一次 ⇒ 整个页面卡死 ✗
+    //   现在：kUB > 20000 走「分段等比闭式 + 二分」⇒ 实测 1~3ms ✓
+    //   预算沿用 20ms（余量 ≥ 6×）✓
+    timeIt("epMultAffordableIn(0,1e1e8)", () => epMultAffordableIn(0, new Decimal("1e1e8")));
+    // 同一条病的另一半：暗物质面板（`renderDarkMatter` 每 50ms 调它，且**无缓存**）
+    //   旧实现 EP=1e5000 ⇒ 10,480 次（58ms/帧）｜EP=1e1e8 ⇒ 2.1e8 次（页面冻死）
+    timeIt("darkMatterAffordableIn(0,1e5000)", () => darkMatterAffordableIn(0, new Decimal("1e5000")));
+    timeIt("darkMatterAffordableIn(0,1e1e8)", () => darkMatterAffordableIn(0, new Decimal("1e1e8")));
 
     // ★★★ 2026 新增：**ZPE 引擎的价格函数**（这一条是真的踩到过 ✗）
     //   背景：为了让 2000 级后的惩罚 `ζ` 正确，我把 `zpeEngineTotalCost` /

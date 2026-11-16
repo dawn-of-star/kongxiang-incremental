@@ -222,23 +222,33 @@ export function epMultPriceAt(level) {
   //       而**增量乘法**（`Decimal.mul` 连乘 100）得到的是**精确的** `1e10000`
   //       ⇒ 两条路给出不同的价格 ⇒ 买满 5000 级 vs 逐级 14307 级，完全对不上 ✗
   //     （`Decimal.mul` 对整数尾数相乘是精确的 ⇒ 反复平方正好绕开 `pow` 的误差。）
-  //   ⇒ `ipow(mult, n)`：只用 `mul`，O(log n) 步，**精确** ✓
-  const ipow = (base, e) => {
-    let result = new Decimal(1);
-    let b = new Decimal(base);
-    let n2 = e;
-    while (n2 > 0) {
-      if (n2 & 1) result = result.mul(b);
-      n2 >>>= 1;
-      if (n2 > 0) b = b.mul(b);
-    }
-    return result;
-  };
+  //   ⇒ `ipowExact(mult, n)`：只用 `mul`，O(log n) 步，**精确** ✓
   const mag = Math.log10(cfg.costBase) + n * Math.log10(mult);
   if (mag <= 15) {                       // 小量级：`Math.pow` 在安全整数内是精确的 ✓
     return new Decimal(cfg.costBase * Math.pow(mult, n));
   }
-  return new Decimal(cfg.costBase).mul(ipow(mult, n));
+  return new Decimal(cfg.costBase).mul(ipowExact(mult, n));
+}
+
+/**
+ * **精确整数幂**（反复平方，只用 `mul`）—— `epMultPriceAt` 与分段闭式共用一份 ✓
+ *
+ * ⚠️ 为什么不用 `Decimal.pow`：它带误差（`Decimal.pow(100, 5000)` = `1.0000000000005236e10000`），
+ *   会让"探针价"与"实发价"不一致 —— 见 `epMultPriceAt` 的注释（本项目踩过）。
+ * ⚠️ 内部是 32 位位运算 ⇒ `e > 2^32` 会回绕 ⇒ 那种规模改用 `Decimal.pow`（精度够用）✓
+ */
+function ipowExact(base, e) {
+  if (!(e > 0)) return new Decimal(1);
+  if (e > 4e9) return new Decimal(base).pow(e);
+  let result = new Decimal(1);
+  let b = new Decimal(base);
+  let n2 = e;
+  while (n2 > 0) {
+    if (n2 & 1) result = result.mul(b);
+    n2 >>>= 1;
+    if (n2 > 0) b = b.mul(b);
+  }
+  return result;
 }
 
 /**
@@ -339,6 +349,44 @@ export function epMultNewAccumulator() {
 }
 
 /**
+ * `epMultAffordableIn` 走**逐级真价**的最大级数（超过就走分段闭式）。
+ *
+ * ★ 取 20000 的理由（不是拍的）：实测池子到 **1e10000** 时是 **14,307 级** ——
+ *   那是本项目"大池子"的既有基准（旧注释里 12ms/帧 就是它）⇒ 保持在阈值内，
+ *   **正常玩法的行为与性能一个字都不变** ✓；只有病态大池（EP ≥ ~1e14000）才换算法。
+ */
+const EPMULT_LOOP_MAX = 20000;
+
+/**
+ * `epMult` 从 `level` 起连续 `k` 级的**总价**（分段等比闭式，O(段数·log k)）。
+ *
+ * 段内价格 = `costBase·mult_t^lv`（与 `epMultPriceAt` **同一个选段函数** `epMultTierAt` ✓）
+ * ⇒ 每段是一个等比数列 ⇒ `Σ = c·mult^lv·(mult^take − 1)/(mult − 1)`
+ * ⚠️ 幂用 `ipowExact`（与 `epMultPriceAt` 同源），不碰 `Decimal.pow` 的误差 ✓
+ */
+function epMultCostSum(level, k) {
+  const cfg = ETERNITY_UPGRADES.epMult;
+  const M = cfg.costMultTiers;
+  let lv = Math.max(0, Number(level) || 0);
+  let left = Math.max(0, Math.floor(Number(k) || 0));
+  let sum = new Decimal(0);
+  while (left > 0) {
+    const seg = epMultTierAt(lv);
+    const end = epMultTierCrossLv[seg];                 // 本段上界（不含；末段 = Infinity）
+    const take = Math.min(left, end - lv);
+    if (!(take > 0)) break;                             // 防御：不该发生
+    const m = M[seg];
+    // c·m^lv·(m^take − 1)/(m − 1)
+    sum = sum.add(
+      new Decimal(cfg.costBase).mul(ipowExact(m, lv)).mul(ipowExact(m, take).sub(1)).div(m - 1),
+    );
+    lv += take;
+    left -= take;
+  }
+  return sum;
+}
+
+/**
  * 给定池子能买几级 `epMult`，并把**总价**一并写入 `epMultAffCache.total`。
  *
  * ★ 为什么把总价也带出来：`buyEpMult`（买满）需要总价，
@@ -380,6 +428,27 @@ export function epMultAffordableIn(level, poolDecimal, priceFn = epMultPriceAt) 
   //     「我可没说后续抵达不了 1e10000 这个阈值哦」⇒ 我不该替游戏设上限 ✓
   const curMult = cfg.costMultTiers[epMultTierAt(n)];
   const kUB = Math.max(1, Math.ceil(poolLog / Math.log10(curMult)) + 2);
+
+  // ══════════════════════════════════════════════════════════
+  // ★★★ 2026 修 bug（同一个病，第二处）：`kUB` 也是 ∝ `log10(pool)`。
+  //   EP=1e10000 ⇒ 14,307 级（旧的 12ms/帧）；**EP=1e1e8 ⇒ 1.4e8 级 ⇒ 页面卡死 32 秒**
+  //   （实测：买满一次后 UI 立刻要重算 ⇒ 整个页面卡住）
+  //   ⇒ 超过 `EPMULT_LOOP_MAX` 改走**分段等比闭式 + 二分**（O(段数·log k)），
+  //     并把同源的 `total` 写进缓存 ⇒ "探针说能买 N 级"与"实扣总价"仍然一致 ✓
+  //   阈值 20000：实测池子到 1e10000（14,307 级）仍走**原来的逐级路径** ⇒ 正常玩法一个字没变 ✓
+  // ══════════════════════════════════════════════════════════
+  if (kUB > EPMULT_LOOP_MAX && priceFn === epMultPriceAt) {
+    let lo = 0;
+    let hi = kUB;
+    let guard = 0;
+    while (epMultCostSum(n, hi).lte(pool) && guard++ < 64) { lo = hi; hi *= 2; }
+    while (hi - lo > 1) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (epMultCostSum(n, mid).lte(pool)) lo = mid;
+      else hi = mid;
+    }
+    return finish(lo, epMultCostSum(n, lo));
+  }
 
   // ── ② 逐级核减（用**真价**累加）⇒ 精确的那个 `k` 与 `total` ──
   const acc = priceFn === epMultPriceAt ? epMultNewAccumulator() : priceFn;
