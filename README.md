@@ -2,10 +2,10 @@
 
 网页增量游戏。原生 ES 模块 + `break_eternity.js`，**零构建、零 npm install**。
 
-当前版本：**0.8.7**
+当前版本：**0.8.8**
 
 > **改完东西只想确认没搞坏？** 跑 `npm test`（或 `node tools/run-all.mjs`）——
-> 一次跑完 55 个自检脚本，只把失败细节打出来。约 4 分钟。
+> 一次跑完 56 个自检脚本，只把失败细节打出来。约 4 分钟。
 > 不知道该改哪个文件？看下面[「想改一个数值」](#想改一个数值)那张表。
 
 ### 维护约定（改机制时必须同步的三处）
@@ -57,7 +57,7 @@
 |---|---|---|
 | **点开就玩（最省事）** | **https://dawn-of-star.github.io/kongxiang-incremental/** | 只需要浏览器 |
 | **在 N.E.K.O 里玩（插件面板）** | 插件仓库 **https://github.com/dawn-of-star/kongxiang-neko-plugin** | N.E.K.O + 安装 `kongxiang_incremental` 插件 |
-| **下载到本地玩** | Release 里的 `KongxiangIncremental-0.8.7-win-x64.exe` | **什么都不用装**，双击即玩 |
+| **下载到本地玩** | Release 里的 `KongxiangIncremental-0.8.8-win-x64.exe` | **什么都不用装**，双击即玩 |
 | 在本机改着玩 | `node serve.mjs` → http://127.0.0.1:8321/ | Node.js |
 | 改代码 / 自己打包 | 见下面「打包成 exe」 | Node.js + 首次 `npm install` |
 
@@ -169,7 +169,7 @@ kongxiang-incremental/
 │   ├── ui-panels.js             主面板 11 个区块的 render
 │   ├── ui-quantum.js 等 6 个    各面板的 render（量子 / 无限 / 永恒 / 暗物质 / 猫猫 / 七巧板）
 │   └── main.js                  装配 + requestAnimationFrame 主循环
-├── tools/                       开发期脚本（★ 不参与打包；默认批跑 55 个）
+├── tools/                       开发期脚本（★ 不参与打包；默认批跑 56 个）
 │   ├── run-all.mjs              ★ `npm test`：一次跑完下面全部自检
 │   ├── structure-guard.mjs      ★ 结构守卫（文件/函数预算 · 死模块 · 分层方向）
 │   ├── docs-audit.mjs           ★ 文档↔代码审计（路径 / 计数 / 标识符 / 状态头）
@@ -191,7 +191,7 @@ kongxiang-incremental/
 │   ├── infinity-ladder-lab.mjs  ★ ∞ 层经济表（128 IP 要几次大坍缩 / 破∞总时长）
 │   ├── stage-timing.mjs         ★★ 全阶段成长时长表（**跑真引擎**，含节奏缺口断言 + 里程碑快照）
 │   ├── pacing-reference.mjs     ★★ 以 AD 世界记录为标尺的节奏对照（目标 = WR × 1.25/×1.5）
-│   └── …                        其余曲线/审计脚本（默认 55 个，`--list` 可列全）
+│   └── …                        其余曲线/审计脚本（默认 56 个，`--list` 可列全）
 ├── dist/                        break_eternity.js 2.1.3（第三方库）
 │   ├── break_eternity.esm.js    ← src/ 直接 import 这个
 │   ├── break_eternity.min.js    ← legacy/index.html 用（全局 Decimal）
@@ -225,8 +225,8 @@ npm run dist         # 产出 release/ 下的便携版 exe + zip
 
 | 文件 | 说明 |
 |---|---|
-| `release/KongxiangIncremental-0.8.7-win-x64.exe` | **给玩家的推荐版本**。单个自解压 exe，双击即玩，卸载就是删文件 |
-| `release/KongxiangIncremental-0.8.7-win-x64.zip` | 解压即用的绿色目录。部分杀软会误报自解压包，备一个这个 |
+| `release/KongxiangIncremental-0.8.8-win-x64.exe` | **给玩家的推荐版本**。单个自解压 exe，双击即玩，卸载就是删文件 |
+| `release/KongxiangIncremental-0.8.8-win-x64.zip` | 解压即用的绿色目录。部分杀软会误报自解压包，备一个这个 |
 
 想快速验证打包有没有问题，用 `npm run dist:dir`（只出 `release/win-unpacked/`，几十秒）。
 
@@ -284,9 +284,9 @@ Win10 1809+ / Win11（x64）双击就能跑。发给不特定的人玩，这个�
 ### 发一个版本给玩家下载
 
 ```bash
-# 先把 package.json 的 version 和 tag 对齐（当前 0.8.7）
-git tag v0.8.7
-git push origin v0.8.7
+# 先把 package.json 的 version 和 tag 对齐（当前 0.8.8）
+git tag v0.8.8
+git push origin v0.8.8
 ```
 
 推上去之后 GitHub Actions 会自动：装依赖 → 打包 exe → 创建 Release 把两个文件挂上去。
@@ -310,7 +310,7 @@ git push origin v0.8.7
 ### 为什么不能直接把整个仓库发布出去
 
 发布前要先挑文件。游戏真正需要的只有 5 个：`index.html`、`css/`、`src/`、`dist/`、`package.json`（界面版本号从这里读）。
-`legacy/`（0.3.4 原稿）、`tools/`（55 个默认批跑的开发脚本）、`electron/`、`build/` 都不该公开可访问。
+`legacy/`（0.3.4 原稿）、`tools/`（56 个默认批跑的开发脚本）、`electron/`、`build/` 都不该公开可访问。
 
 `tools/check-web-bundle.cjs` 负责这件事，它做两步：
 
