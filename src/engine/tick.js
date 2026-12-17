@@ -10,7 +10,7 @@ import { doBigCrunch } from "./collapse.js";
 import { BASE, COLLAPSE, INFINITY_UPGRADES, crunchThreshold, deEngineLevelBonus, deGrowthRate, effectiveEngineLevel, hasEternityMilestone, ipDoubleMult, markPageUnlocked, quantumPerPair, quantumStepMult, quantumZpeRequirement, zpeEngineUnlocked } from "../config.js";
 import { sci } from "../format.js";
 import { D, bigCrunchGain, checkDeMilestones, checkQuantumMilestones, checkZpeMilestones, collapseUnlocked, darkEnergyRate, floorDiv, globalMultiplier, matterGainOver, zpeRate } from "../formulas.js";
-import { spaceApplyFinalGain, spaceTick } from "../space/core.js";
+import { spaceApplyFinalGain, spaceTick, spaceUnlocked } from "../space/core.js";
 import { autoBuySpaceDu } from "../space/upgrades.js";
 import { unlockZpeEngine } from "./purchases.js";
 import { awardDream, isQuantumLogLevel, pushLog } from "../state.js";
@@ -420,8 +420,12 @@ export function tickBody(state, dt) {
   runAutomation(state, dt);
   checkInfinityGuard(state);
   runAutoCrunchAndPassive(state, dt);
-  // ★ 2026-10-25：空间膨胀 SE/ST（挑战内最终收益 ^0.5 由 bigCrunchGain 唯一包装）
-  spaceTick(state, dt, globalMultiplier(state));
+  // ★ 2026-10-25：空间膨胀 SE/ST（挑战内最终收益经唯一包装）
+  //   未解锁直接跳过；SE=0 时 ST 必为 0，不必先付一次 globalMultiplier 的完整计算。
+  if (spaceUnlocked(state)) {
+    const gm = D(state.space?.se).gt(0) ? globalMultiplier(state) : 0;
+    spaceTick(state, dt, gm);
+  }
   // du7 解锁后：梦想页开关控制 du1~du6 自动购买；用新到账的 SE
   autoBuySpaceDu(state, dt);
 

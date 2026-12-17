@@ -18,6 +18,13 @@ const cardRefs = new Map();
 let built = false;
 let lastState = null;
 let progressBar = null;
+let progressFill = null;
+let challengeBtn = null;
+const textCache = new Map();
+let lastPct = null;
+let flyoutEl = null;
+let flyoutUnlocked = null;
+let challengeCache = null;
 
 function h(tag, cls, text) {
   const n = document.createElement(tag);
@@ -72,7 +79,7 @@ function upgradeCard(u) {
     if (r.ok) renderSpace(lastState);
   });
   box.appendChild(btn);
-  cardRefs.set(u.id, { box, lv, btn, cost });
+  cardRefs.set(u.id, { box, lv, btn, cost, last: {} });
   return box;
 }
 
@@ -110,6 +117,7 @@ function build() {
   chalLine.id = "space-challenge-line";
   chal.appendChild(chalLine);
   const chalBtn = h("button", "btn space-challenge-btn", "进入挑战");
+  challengeBtn = chalBtn;
   chalBtn.id = "space-challenge-btn";
   chalBtn.type = "button";
   chalBtn.disabled = true;
@@ -150,6 +158,7 @@ function build() {
   progressBar = bar;
   const barFill = h("div", "space-progress-fill");
   barFill.id = "space-ep-progress";
+  progressFill = barFill;
   bar.appendChild(barFill);
   target.appendChild(bar);
   statusRow.appendChild(target);
@@ -178,8 +187,19 @@ function build() {
 }
 
 function setText(id, value) {
+  const s = String(value);
+  if (textCache.get(id) === s) return;
   const n = document.getElementById(id);
-  if (n) n.textContent = value;
+  if (!n) return;
+  if (n.textContent !== s) n.textContent = s;
+  textCache.set(id, s);
+}
+
+/** 只在该字段与上次写入不同时改 DOM（稳定状态下 0 次写）。 */
+function pin(ref, key, node, prop, value) {
+  if (ref.last[key] === value) return;
+  ref.last[key] = value;
+  if (node[prop] !== value) node[prop] = value;
 }
 
 /**
@@ -200,23 +220,33 @@ export function renderSpace(state) {
   if (unlocked && state.pageUnlocked?.space !== true) markPageUnlocked(state, "space");
 
   // 解锁点是 EP ≥ 1e1200，不是第一次永恒：flyout 保留可见，但未达成时锁住。
-  const flyout = document.getElementById("flyout-eternity-space");
-  if (flyout) {
-    flyout.classList.toggle("locked", !unlocked);
-    flyout.setAttribute("aria-disabled", unlocked ? "false" : "true");
-    if (unlocked) flyout.removeAttribute("title");
-    else flyout.title = `尚未解锁：需要永恒点达到 ${sci(unlockEp)}`;
+  flyoutEl ??= document.getElementById("flyout-eternity-space");
+  if (flyoutEl && flyoutUnlocked !== unlocked) {
+    flyoutUnlocked = unlocked;
+    flyoutEl.classList.toggle("locked", !unlocked);
+    flyoutEl.setAttribute("aria-disabled", unlocked ? "false" : "true");
+    if (unlocked) {
+      if (typeof flyoutEl.removeAttribute === "function") flyoutEl.removeAttribute("title");
+      else flyoutEl.title = "";
+    } else {
+      flyoutEl.title = `尚未解锁：需要永恒点达到 ${sci(unlockEp)}`;
+    }
   }
 
-  const chalBtn = document.getElementById("space-challenge-btn");
-  if (chalBtn) {
-    chalBtn.disabled = !unlocked;
-    chalBtn.textContent = challenge ? "退出挑战" : "进入挑战";
-    chalBtn.title = !unlocked
-      ? `需要永恒点达到 ${sci(unlockEp)}`
-      : challenge
-        ? "退出后最终收益恢复全额；已结算 SE 保留"
-        : "进入时自动执行一次永恒重置（保留七巧板 / 暗物质）";
+  if (challengeBtn) {
+    const next = {
+      disabled: !unlocked,
+      textContent: challenge ? "退出挑战" : "进入挑战",
+      title: !unlocked
+        ? `需要永恒点达到 ${sci(unlockEp)}`
+        : challenge
+          ? "退出后最终收益恢复全额；已结算 SE 保留"
+          : "进入时自动执行一次永恒重置（保留七巧板 / 暗物质）",
+    };
+    if (!challengeCache || Object.keys(next).some((k) => challengeCache[k] !== next[k])) {
+      challengeCache = next;
+      Object.assign(challengeBtn, next);
+    }
   }
 
   setText("space-se", fmt(se, 0));
@@ -231,49 +261,62 @@ export function renderSpace(state) {
 
   // 进度从解锁点 1e1200 起算到目标 1e3600：解锁瞬间 0%，目标处 100%（历史峰值）。
   const pct = view.progressPct;
-  const fill = document.getElementById("space-ep-progress");
-  if (fill) fill.style.width = `${pct.toFixed(1)}%`;
-  progressBar?.setAttribute("aria-valuenow", pct.toFixed(1));
+  const pctText = pct.toFixed(1);
+  if (lastPct !== pctText) {
+    lastPct = pctText;
+    if (progressFill) progressFill.style.width = `${pctText}%`;
+    progressBar?.setAttribute("aria-valuenow", pctText);
+  }
 
   const levels = sp.upgrades ?? {};
   for (const u of SPACE_UPGRADES) {
     const ref = cardRefs.get(u.id);
     if (!ref) continue;
-    const raw = levels[u.id];
     const level = spaceUpgradeLevel(state, u.id);
     const owned = !u.repeatable && level > 0;
-    const cost = spaceUpgradeCost(state, u.id);
     const unit = u.currency === "se" ? "SE" : "ST";
+    let lvText, costText, btnText, btnTitle, btnDisabled;
     if (u.deferred || u.pending) {
-      ref.lv.textContent = u.repeatable ? "Lv 0" : "未购买";
-      ref.btn.textContent = u.deferred ? "暂缓（IP 禁令）" : "效果待接";
-      ref.btn.disabled = true;
-      ref.btn.title = u.deferredReason ?? u.pendingReason ?? "本阶段暂缓";
-      ref.cost.textContent = u.cost;
+      lvText = u.repeatable ? "Lv 0" : "未购买";
+      costText = u.cost;
+      btnText = u.deferred ? "暂缓（IP 禁令）" : "效果待接";
+      btnTitle = u.deferredReason ?? u.pendingReason ?? "本阶段暂缓";
+      btnDisabled = true;
     } else {
-      ref.lv.textContent = u.repeatable ? `Lv ${fmt(D(level), 0)}` : (owned ? "已购买" : "未购买");
-      ref.cost.textContent = `${u.repeatable ? "下一级" : "价格"} ${sci(cost)} ${unit}`;
-      const can = spaceCanBuy(state, u.id);
+      const cost = spaceUpgradeCost(state, u.id);
+      lvText = u.repeatable ? `Lv ${fmt(D(level), 0)}` : (owned ? "已购买" : "未购买");
+      costText = `${u.repeatable ? "下一级" : "价格"} ${sci(cost)} ${unit}`;
+      const can = spaceCanBuy(state, u.id, cost);     // 复用已算价格，避免二次 Decimal.pow
       if (!unlocked) {
-        ref.btn.textContent = "未解锁";
-        ref.btn.disabled = true;
-        ref.btn.title = `需要永恒点达到 ${sci(unlockEp)}`;
+        btnText = "未解锁";
+        btnDisabled = true;
+        btnTitle = `需要永恒点达到 ${sci(unlockEp)}`;
       } else {
-        ref.btn.textContent = owned
-          ? "已购买"
-          : can ? `购买 · ${sci(cost)} ${unit}` : `${unit} 不足`;
-        ref.btn.disabled = owned || !can;
-        ref.btn.title = owned ? "单次升级已购买" : can ? "点击购买" : `还差 ${sci(cost.sub(D(u.currency === "se" ? sp.se : sp.st)))} ${unit}`;
+        btnText = owned ? "已购买" : can ? `购买 · ${sci(cost)} ${unit}` : `${unit} 不足`;
+        btnDisabled = owned || !can;
+        btnTitle = owned ? "单次升级已购买"
+          : can ? "点击购买"
+            : `还差 ${sci(cost.sub(D(u.currency === "se" ? sp.se : sp.st)))} ${unit}`;
       }
     }
-    ref.btn.setAttribute("aria-label", `${u.id} ${u.name}：${ref.btn.textContent}`);
-    ref.box.classList.toggle("space-upg--owned", !u.repeatable && (raw === true || level > 0));
+    pin(ref, "lv", ref.lv, "textContent", lvText);
+    pin(ref, "cost", ref.cost, "textContent", costText);
+    pin(ref, "btn", ref.btn, "textContent", btnText);
+    pin(ref, "disabled", ref.btn, "disabled", btnDisabled);
+    pin(ref, "title", ref.btn, "title", btnTitle);
+    const aria = `${u.id} ${u.name}：${btnText}`;
+    if (ref.last.aria !== aria) {
+      ref.last.aria = aria;
+      ref.btn.setAttribute("aria-label", aria);
+    }
+    const ownedClass = !u.repeatable && (levels[u.id] === true || level > 0);
+    if (ref.last.owned !== ownedClass) {
+      ref.last.owned = ownedClass;
+      ref.box.classList.toggle("space-upg--owned", ownedClass);
+    }
   }
 
-  const pageBadge = document.getElementById("space-page-badge");
-  if (pageBadge) {
-    pageBadge.textContent = !unlocked
-      ? "未解锁"
-      : (SPACE_DESIGN.wired ? "测试中 · 待验收" : "未接线");
-  }
+  setText("space-page-badge", !unlocked
+    ? "未解锁"
+    : (SPACE_DESIGN.wired ? "测试中 · 待验收" : "未接线"));
 }

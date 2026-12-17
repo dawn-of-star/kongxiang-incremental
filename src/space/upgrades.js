@@ -56,13 +56,16 @@ export function spaceCurrencyBalance(state, id) {
   return D(cfg.currency === "se" ? state?.space?.se : state?.space?.st);
 }
 
-/** 当前能否买（不含 UI 的“暂缓”提示）。 */
-export function spaceCanBuy(state, id) {
+/**
+ * 当前能否买（供 UI 与引擎共用）。`knownCost` 可传已算好的 `spaceUpgradeCost`
+ * 结果，让每帧渲染不必第二次做 Decimal.pow / 配置查找。
+ */
+export function spaceCanBuy(state, id, knownCost) {
   const cfg = spaceUpgradeConfig(id);
   if (!cfg || cfg.deferred || cfg.pending) return false;
   if (!spaceUnlocked(state)) return false;
   if (!cfg.repeatable && spaceUpgradeOwned(state, id)) return false;
-  return spaceCurrencyBalance(state, id).gte(spaceUpgradeCost(state, id));
+  return spaceCurrencyBalance(state, id).gte(knownCost ?? spaceUpgradeCost(state, id));
 }
 
 /**
@@ -120,6 +123,13 @@ export function autoBuySpaceDu(state, dt) {
   if (!(steps > 0)) return 0;
   const carry = rt.carry;
   const rate = SPACE_DU_AUTO.buyPerSecond;
+  const se = D(sp.se);
+  if (!se.gt(0)) {
+    // 余额为 0：这一步买不了任何东西，也没有可保留的小数预算。
+    rt.time = 0;
+    for (const cfg of AUTO_DU_CONFIGS) carry[cfg.id] = 0;
+    return 0;
+  }
 
   // ── 快路径：整段（steps 个固定步）的全部供应量当前余额都买得起 ──
   // 总额 <= 起始余额 ⇒ 逐步买也永远买得起；交换乘法顺序不改变结果。
@@ -136,9 +146,12 @@ export function autoBuySpaceDu(state, dt) {
       break;
     }
     totalCost = totalCost.add(batchCost(cfg, level, wanted));
+    if (totalCost.gt(se)) {
+      canBuyAll = false;
+      break;
+    }
     offers.push({ cfg, level, budget, wanted });
   }
-  const se = D(sp.se);
   if (canBuyAll && totalCost.lte(se)) {
     let boughtAll = 0;
     for (const o of offers) {
@@ -193,16 +206,18 @@ function spendAutoBudget(state, cfg, budget, wanted) {
   const maxBySafeInt = Number.MAX_SAFE_INTEGER - level;
   const limit = Math.min(wanted, Math.max(0, maxBySafeInt));
   if (!(limit > 0)) return { bought: 0, carry: 0 };
+  const balance = D(sp[key]);
+  if (!balance.gt(0)) return { bought: 0, carry: 0 };
 
   // 很小的预算（每步 1~8 级）走直购，避免为 1 级付出二分 + 多次 Decimal.pow。
   if (wanted <= 8) {
     let n = 0;
     while (n < limit) {
       const lv = spaceLevel(state, cfg.id);
-      const balance = D(sp[key]);
+      const bal = D(sp[key]);
       const cost = baseCostOf(cfg, lv);
-      if (!Number.isSafeInteger(lv + 1) || balance.lt(cost)) break;
-      sp[key] = balance.sub(cost);
+      if (!Number.isSafeInteger(lv + 1) || bal.lt(cost)) break;
+      sp[key] = bal.sub(cost);
       sp.upgrades ??= {};
       sp.upgrades[cfg.id] = lv + 1;
       n++;
@@ -210,7 +225,6 @@ function spendAutoBudget(state, cfg, budget, wanted) {
     return { bought: n, carry: n < wanted ? 0 : Math.max(0, budget - wanted) };
   }
 
-  const balance = D(sp[key]);
   let lo = 0;
   let hi = limit;
   // 总价随级数单调递增 ⇒ 二分最大可负担级数。
