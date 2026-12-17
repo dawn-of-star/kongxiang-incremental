@@ -14,7 +14,7 @@ import { spaceApplyFinalGain, spaceTick } from "../space/core.js";
 import { autoBuySpaceDu } from "../space/upgrades.js";
 import { unlockZpeEngine } from "./purchases.js";
 import { awardDream, isQuantumLogLevel, pushLog } from "../state.js";
-import { applyTangramPassiveIp } from "../tangram/passive.js";
+import { applyTangramPassiveIp, syncTangramPassiveIpPeak } from "../tangram/passive.js";
 import Decimal from "../../dist/break_eternity.esm.js";
 
 /**
@@ -374,6 +374,8 @@ function checkInfinityGuard(state) {
 /** 自动无限 + 七巧板被动 IP + 本永恒 IP 峰值。 */
 function runAutoCrunchAndPassive(state, dt) {
   maybeAutoCrunch(state, doBigCrunch, bigCrunchGain);   // ★ 2026：×最高 用**本次收益** ✓
+  // 被动 IP 的基数只认非被动持有峰值（先扣掉累计被动进账），防每秒 1% 复利。
+  syncTangramPassiveIpPeak(state);
   // ★★★ 2026：**每秒 1% 本次无限可获得的 IP**（中间难度全清奖励；未解锁 ⇒ 恰好 0 ✓）
   //   ⚠️ 收益源走 bigCrunchGain（唯一数据源），当参数传进去避免循环 import ✓
   // ★ tick 的 dt 是秒；被动 IP API 明确定义为毫秒（1%/秒 = 每秒 0.01×峰值）。

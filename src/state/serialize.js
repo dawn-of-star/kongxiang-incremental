@@ -76,6 +76,9 @@ export function deserialize(raw) {
     lastAtMs: Math.max(0, num(raw.autoCrunch?.lastAtMs, 0)),
   };
   s.maxIpThisEternity = dec(raw.maxIpThisEternity);   // ★ Decimal 存储（num 会截断成 Infinity ✗）
+  // 七巧板被动 IP 的防复利账本：负数/损坏值归零。
+  s.passiveIpAccrued = Decimal.max(D(0), dec(raw.passiveIpAccrued));
+  s.passiveIpPeakBase = Decimal.max(D(0), dec(raw.passiveIpPeakBase));
   s.version = num(raw.version, fresh.version);
   s.startedAt = num(raw.startedAt, fresh.startedAt);
   s.lastSavedAt = num(raw.lastSavedAt, Date.now());

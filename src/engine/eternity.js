@@ -123,6 +123,8 @@ export function doEternity(state, opts = {}) {
   state.infinityPoints = D(0);
   // 本永恒 IP 峰值随新永恒归零；否则空间挑战重置后，七巧板被动 IP 仍按上一世峰值产出。
   state.maxIpThisEternity = D(0);
+  state.passiveIpAccrued = D(0);
+  state.passiveIpPeakBase = D(0);
   state.ipDoubleLevel = D(0);
   state.ipToZpeBought = false;
   state.ipToTransmuterBought = false;

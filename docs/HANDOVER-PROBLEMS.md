@@ -83,7 +83,7 @@ return g.mul(_deKnee).mul(deCapDecay);
 | 3.5 | 自动无限 `X_HIGHEST` | 已按本地 AD 源码 `core/autobuyers/big-crunch-autobuyer.js` 对齐：`gain ≥ records.thisEternity.maxIP × x` ✓（`maxIpThisEternity` 在 tick 里维护 ✓）|
 | 3.6 | 自动购买 | 每次 **1 级** + **250ms 节流**（AD autobuyer 语义 ✓）；`deGainBase`/`convOutput` 的 `maxLevel` 已**撤回封顶** ✓ |
 | 3.7 | 七巧板 | 三轴端点：引擎 10→10000 级、转化 0.1→1e13、计数系数 0.05→50；`knee = 0.85` ⇒ **增益严重后置**（85% 覆盖才发力 ✗）。挑战奖励已接线（免费引擎级 +185、deKnee ×4、转化 ×10、系数 ×5、被动 IP 1%）✓ |
-| 3.8 | 被动 IP | 用 `passiveIpBase` 快照（破∞那一刻）⇒ **线性** ✓（早期用实时 gain 导致爆炸 ✗ 已修 ✓）|
+| 3.8 | 被动 IP | 用非被动持有峰值 `passiveIpPeakBase`（从持有峰值扣掉 `passiveIpAccrued`）⇒ **线性** ✓（直接读含被动进账的 maxIp 会复利 ✗ 已修 ✓）|
 
 ---
 

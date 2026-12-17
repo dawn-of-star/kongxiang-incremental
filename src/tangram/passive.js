@@ -29,20 +29,16 @@ export function tangramPassiveIpGain(state, dtSec, gainFn) {
   const dt = Math.max(0, Number(dtSec) || 0);
   if (dt <= 0) return new Decimal(0);
   if (!state?.brokenInfinity) return new Decimal(0);        // 破∞前没有"本次无限收益"⇒ 不给 ✓
-  // ★★★ 2026 紧急修（用户截图：熵/粒子/物质/暗能量全变 ∞）——
-  //   **正反馈**：被动 IP 加 IP ⇒ `bigCrunchGain ∝ IP^0.301` 跟着涨 ⇒ 被动 IP 更多 ✗✗
-  //   ⇒ 现在用 **破∞那一刻的快照**（`state.passiveIpBase`）作为收益源：
-  //     · 本次无限内**恒定** ⇒ 被动 IP 随时间**线性**增长 ✓ 不会爆炸 ✓
-  //     · 破∞时重新取一次快照 ⇒ 与"本次无限可获得 IP"的语义仍然一致 ✓
-  // ★★★ 2026-10-24（用户：「被动 IP 的最终收益者应该是**已持有的 IP**」）——
-  //   收益源从「本次无限可获得 IP」改成**你实际持有的 IP 的峰值**（`maxIpThisEternity` ✓
-  //   它在 tick 里逐帧维护 = 本永恒持有 IP 的最高水位 ✓）
-  //   ⚠️ 为什么不用"当前持有"：`dIP/dt = 1%×IP` 是**指数**（IP→IP ✗ 红线 ✗），
-  //      70 秒就翻倍 ⇒ 会把 p 推向 1 ✗。用**持有峰值** ⇒ 线性 ✓ 且语义仍是"按你持有的 IP 给" ✓
-  const peakHeld = state?.maxIpThisEternity;
-  const g = peakHeld != null && new Decimal(peakHeld).gt(0)
-    ? new Decimal(peakHeld)
-    : (state?.infinityPoints != null ? new Decimal(state.infinityPoints) : gainFn(state));
+  // ★ 收益源：用户 2026-10-24 改为「已持有的 IP 的峰值」，但峰值必须扣掉被动收入自身。
+  //   直接把包含被动进账的 maxIpThisEternity 当基数，会让每秒 1% 变成指数复利；
+  //   因此用单独持久化的 passiveIpPeakBase（非被动持有峰值），由 syncTangramPassiveIpPeak 维护。
+  //   旧对象/测试夹具没有该字段时回退到 maxIpThisEternity，再回退当前 IP / gainFn。
+  const base = state?.passiveIpPeakBase != null && new Decimal(state.passiveIpPeakBase).gt(0)
+    ? new Decimal(state.passiveIpPeakBase)
+    : (state?.maxIpThisEternity != null && new Decimal(state.maxIpThisEternity).gt(0)
+      ? new Decimal(state.maxIpThisEternity)
+      : (state?.infinityPoints != null ? new Decimal(state.infinityPoints) : gainFn(state)));
+  const g = base;
   if (!g || !g.gt || !g.gt(0)) return new Decimal(0);
   // ★ 最终收益：挑战内对每秒产出率 ^0.5，再按本次时长累积，保证与帧率无关。
   const rate = spaceApplyFinalGain(state, g.mul(frac));
@@ -54,5 +50,20 @@ export function applyTangramPassiveIp(state, dtMs, gainFn) {
   const gain = tangramPassiveIpGain(state, dtMs, gainFn);
   if (gain.lte(0)) return gain;
   state.infinityPoints = (state.infinityPoints ?? new Decimal(0)).add(gain);
+  // 记录被动进账，供 tick 从持有峰值中扣除，避免基数被自己的产出抬高。
+  state.passiveIpAccrued = new Decimal(state.passiveIpAccrued ?? 0).add(gain);
   return gain;
+}
+
+/**
+ * 刷新被动 IP 的合格峰值基准（非被动持有峰值）。
+ * 必须在发放本帧被动 IP **之前**调用；发放后 IP 与 accrued 等额增加，基准不变。
+ */
+export function syncTangramPassiveIpPeak(state) {
+  if (!state) return;
+  const ip = new Decimal(state.infinityPoints ?? 0);
+  const accrued = new Decimal(state.passiveIpAccrued ?? 0);
+  const eligible = Decimal.max(new Decimal(0), ip.sub(accrued));
+  const prev = new Decimal(state.passiveIpPeakBase ?? 0);
+  if (eligible.gt(prev)) state.passiveIpPeakBase = eligible;
 }

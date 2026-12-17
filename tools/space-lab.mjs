@@ -191,6 +191,22 @@ console.log("=".repeat(96));
 
 {
   const s = newState();
+  const initial = D("1e1000");
+  s.brokenInfinity = true;
+  s.infinityPoints = initial;
+  s.maxIpThisEternity = initial;
+  s.tangramCleared = [6, 6, 6, 6, 0, 0];
+  for (let i = 0; i < 3600; i++) tick(s, 1);
+  const ratio = s.infinityPoints.div(initial).toNumber();
+  const baseRatio = s.passiveIpPeakBase.div(initial).toNumber();
+  ck("被动 IP 防复利：1e1000 起挂机 3600 秒 ⇒ 约 ×37（线性），不是 ×3.6e15",
+    Math.abs(ratio - 37) / 37 < 1e-8 && Math.abs(baseRatio - 1) < 1e-8
+      && s.passiveIpAccrued.gt(0),
+    `3600s=${ratio.toFixed(6)}×（应37）｜合格峰值基数=${baseRatio.toFixed(12)}×｜累计被动=${String(s.passiveIpAccrued).slice(0, 12)}`);
+}
+
+{
+  const s = newState();
   s.eternityPoints = D("1e1200");
   s.eternityCount = D(1);
   s.infinityPoints = D("1e400");

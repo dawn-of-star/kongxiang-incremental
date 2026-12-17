@@ -218,7 +218,7 @@ export function renderSpace(state) {
   setText("space-challenge-badge", !unlocked ? "未解锁" : (challenge ? "挑战中" : "未进入"));
   setText("space-target-badge", !unlocked ? "未解锁" : (view.targetReached ? "已达成" : "进行中"));
   setText("space-challenge-line", !unlocked
-    ? `需要永恒点达到 ${sci(unlockEp)} 后解锁（当前只展示 UI）`
+    ? `需要永恒点达到 ${sci(unlockEp)} 后解锁`
     : (challenge ? "当前：挑战中 · 最终收益 ^0.5" : "进入时自动执行一次永恒重置（保留七巧板 / 暗物质）"));
 
   // 进度从解锁点 1e1200 起算到目标 1e3600：解锁瞬间 0%，目标处 100%（历史峰值）。
@@ -264,6 +264,6 @@ export function renderSpace(state) {
   if (pageBadge) {
     pageBadge.textContent = !unlocked
       ? "未解锁"
-      : (SPACE_DESIGN.wired ? "测试中 · 待验收" : "du 已接 · du7 自动化");
+      : (SPACE_DESIGN.wired ? "测试中 · 待验收" : "未接线");
   }
 }

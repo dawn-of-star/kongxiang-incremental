@@ -34,7 +34,7 @@
 
 | 项 | 条件 | 效果 | 落点 |
 |---|---|---|---|
-| **`passiveIpFrac = 0.01`** | **第 4 档清满** | 每秒获得「本次无限可获得 IP」的 1%（AD TS181）| `tangram-passive.js` → `tick.js:372` ✓（用 `passiveIpBase` **快照** ⇒ 线性 ✓）|
+| **`passiveIpFrac = 0.01`** | **第 4 档清满** | 每秒获得非被动持有 IP 峰值的 1% | `tangram/passive.js` → `tick.js` ✓（`passiveIpPeakBase` 扣掉被动累计 ⇒ 线性 ✓）|
 | **`allClear`** | 六档全清 | 暗能量 `deGainBase` 每级倍率 **1.12 → 1.14** | `config/dark-energy.js:223` ✓ |
 | 附带 | 六档全清 | 「抵达 e308.25 的硬保证」| 仅文档口径，**代码里没有单独实现** ✗ |
 
@@ -79,7 +79,7 @@
 | `countFreqMult ×5` | 同上量级 | **很弱** ✗ |
 | `freeZpeEngineLevels 185` | 若接通：引擎 +185 级（≈ ×数十倍物质）| 中 ✓（且现在**没接** ✗）|
 | `deKneeMult ×4` | knee 右移 ⇒ 暗能量曲线在后期更陡 | 中 ✓ |
-| `passiveIpFrac 1%/s` | 线性补 IP（快照制）| 中 ✓（不构成指数 ✓）|
+| `passiveIpFrac 1%/s` | 线性补 IP（非被动持有峰值基数）| 中 ✓（不构成指数 ✓）|
 | `allClear` deGain 1.12→1.14 | 每级多 1.8% ⇒ 长期复利 | **中偏强** ✓ |
 
 **结论**：现有奖励里 **没有一项直接抬 EP** ✗ ⇒ 全部走 IP 侧/体系内折扣 ⇒ 对"把 EP 推到更高位置"这个**目标**几乎无感 ✗（这也是你上次说的 +120 阶没感觉 ✓）

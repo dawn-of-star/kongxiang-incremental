@@ -201,6 +201,14 @@ export function newState() {
     autoCrunch: { isActive: false, mode: "xHighest", amount: "1", time: 0.1, xHighest: "2", dynamic: false, lastAtMs: 0 },
     /** 本永恒**单次**收益最高纪录（× 最高模式的判据）✓ */
     maxIpThisEternity: D(0),   // ★ 本永恒 IP 峰值（AD 的 records.thisEternity.maxIP）⇒ Decimal ✓
+    /**
+     * 七巧板被动 IP 的防复利账本（持久化）：
+     * accrued = 本永恒由被动收入累计进账的 IP；peakBase = 只统计非被动收入时的持有峰值。
+     * 被动每秒按 peakBase × passiveIpFrac 产出；峰值不把被动收入本身算进去，
+     * 否则每秒 1% 会变成指数复利（用户口径是线性补充，不是 IP→IP 的指数）。
+     */
+    passiveIpAccrued: D(0),
+    passiveIpPeakBase: D(0),
     tangramOwned: {},          // 已获得（id → true）
     tangramPity: {},           // 抽取保底（id → 连续失败次数）
     tangramPlaced: {},         // 摆位（id → {rot, flip, dx, dy}；小数 = 自由拖动）
