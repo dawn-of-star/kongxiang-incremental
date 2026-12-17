@@ -12,7 +12,7 @@ import {
   darkMatterAdditiveTerm, deGrowthRate, effectiveEngineLevel, eternityGain,
   quantumPerPair, zpeEngineCountFreqUnlocked,
 } from "../src/config.js";
-import { startSpaceChallenge, tick } from "../src/engine.js";
+import { doEternity, startSpaceChallenge, tick } from "../src/engine.js";
 import { doClick } from "../src/engine/actions.js";
 import { autoBuySpaceDu, buySpaceUpgrade, spaceUpgradeCost } from "../src/space/upgrades.js";
 import {
@@ -287,6 +287,52 @@ console.log("=".repeat(96));
       && s.space.upgrades.du1 === 3 && s.space.se.eq(9),
     `EP ${epBefore}→${s.eternityPoints}｜永恒=${s.eternityCount}｜七巧板=${s.tangramOwned.largeA}`
       + `｜暗物质=${s.eternityDarkMatter}｜du1=${s.space.upgrades.du1}｜challenge=${s.space.challenge}`);
+}
+
+{
+  const s = newState();
+  s.eternityPoints = D("1e1199");
+  const locked = startSpaceChallenge(s);
+  const s2 = newState();
+  s2.eternityPoints = D("1e1200");
+  s2.dreamUpgrades.keepDeEternity = true;
+  s2.log = [];
+  const first = startSpaceChallenge(s2);
+  const snapshot = {
+    unlocked: s2.pageUnlocked.space === true,
+    se: s2.space.se.toString(),
+    count: s2.eternityCount.toString(),
+  };
+  s2.space.se = D(42);
+  const again = startSpaceChallenge(s2);
+  // 重置后 EP=0，但永久解锁记录仍在，空间 tick 必须继续工作。
+  s2.space.st = D(0);
+  s2.space.se = D("1e40");
+  spaceTick(s2, 1, D(100));
+  ck("挑战生命周期：低 EP 拒绝 / 成功后永久解锁 / 重复进入不二次重置 / 无提示日志 / 重置后仍产 ST",
+    locked.ok === false && locked.reason === "locked" && first.ok === true
+      && snapshot.unlocked && snapshot.se === "0" && snapshot.count === "0"
+      && again.ok === false && again.reason === "active" && s2.space.se.eq(D("1e40"))
+      && s2.space.challenge === true && s2.log.length === 0 && s2.space.st.gt(0),
+    `低EP=${locked.reason}｜首次=${first.ok}｜重复=${again.reason}｜解锁=${snapshot.unlocked}`
+      + `｜日志条数=${s2.log.length}｜重置后ST=${String(s2.space.st).slice(0, 12)}`);
+}
+
+{
+  const s = newState();
+  s.eternityPoints = D("1e1200");
+  const entered = startSpaceChallenge(s);
+  s.space.se = D(123);
+  s.infinityPoints = D("1e400");
+  s.maxIpThisEternity = D("1e400");
+  s.passiveIpAccrued = D(7);
+  s.passiveIpPeakBase = D(11);
+  const r = doEternity(s);
+  ck("挑战内手动永恒：打断挑战、保留 SE、清空本永恒 IP 峰值与被动账本",
+    entered.ok && !!r && s.space.challenge === false && s.space.se.eq(123)
+      && s.maxIpThisEternity.eq(0) && s.passiveIpAccrued.eq(0) && s.passiveIpPeakBase.eq(0),
+    `challenge=${s.space.challenge}｜SE=${s.space.se}｜maxIp=${s.maxIpThisEternity}`
+      + `｜passiveAccrued=${s.passiveIpAccrued}｜passiveBase=${s.passiveIpPeakBase}`);
 }
 
 {
