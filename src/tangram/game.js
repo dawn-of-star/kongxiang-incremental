@@ -17,6 +17,7 @@ import {
   tangramPricesAt, tangramPieceAtStep, tangramPatternsPerDifficulty, pickChallengePatterns,
   placePieceVerts, placementOf, isPlacementLegal, placedVertices, axisCoverageAll,
   polygonCells, cellsFingerprint, cellsFromFingerprint, placedCells,
+  placedSignature, placedCoverage,
 } from "./core.js";
 import { TANGRAM_PATTERN_LIBRARY } from "./patterns.js";
 import { rewardPityFloor } from "./reward.js";   // ★ 2026：挑战奖励降低保底 ✓
@@ -229,12 +230,19 @@ export function resetTangramBoard(state) {
   return { cleared, placed, parked };
 }
 
-/** 三条轴覆盖率（只算**真的摆上棋盘**的块）✓ */
+/** 三条轴覆盖率（只算**真的摆上棋盘**的块）✓ —— ★ 2026-12：走 `placedCoverage` 的 memo ✓ */
 export function tangramCoverage(state) {
-  return axisCoverageAll(placedVertices(state?.tangramPlaced));
+  return placedCoverage(state?.tangramPlaced);
 }
 
 // ══════════ 拼装挑战 ══════════
+// ★★★ 2026-12：**每帧 memo**。UI 每帧（50ms）要问 4 次 target、2 次 solved、
+//   board 再问 1 次 diff —— 实测 solved 一次 0.23ms（placedCells ×8 对称指纹）。
+//   ⇒ 同一 (题面 key, 摆位签名) 只算一次 ✓（纯函数，结果只取决于这两个输入）
+let _chTargetMemo = { key: null, val: null };
+let _chSolvedMemo = { key: null, val: false };
+let _chDiffMemo = { key: null, val: null };
+
 /** 目标图案：线性推进（"每时空随机"等时空层实装后换 `pickChallengePatterns`）✓ */
 export function tangramChallengeTarget(state) {
   const lib = TANGRAM_PATTERN_LIBRARY.patterns;
@@ -255,14 +263,20 @@ export function tangramChallengeTarget(state) {
   if (state && state.tangramSeed == null) state.tangramSeed = Math.floor(Number(state.spaceCount ?? 0)) || 0;
   const seed = Math.floor(Number(state?.spaceCount ?? state?.tangramSeed ?? 0)) || 0;
   const cleared = state?.tangramCleared ?? [];
+  const targetMemoKey = seed + "|" + cleared.join(",");
+  if (_chTargetMemo.key === targetMemoKey && _chTargetMemo.val) return _chTargetMemo.val;
   for (let d = 0; d < 6; d++) {
     const n = Math.min(per, Math.max(0, Math.floor(Number(cleared[d] ?? 0))));
     if (n >= per) continue;                                   // 该档已清满 ⇒ 下一档 ✓
     const order = pickChallengePatterns(d, seed, tangramPatternsPerDifficulty());
     const idx = order[n % order.length];
-    return lib[idx] ?? lib[0];
+    const hit = lib[idx] ?? lib[0];
+    _chTargetMemo = { key: targetMemoKey, val: hit };
+    return hit;
   }
-  return lib[0];                                             // 六档全清 ⇒ 循环（不崩 ✓）
+  // 六档全清 ⇒ 循环（不崩 ✓）
+  _chTargetMemo = { key: targetMemoKey, val: lib[0] };
+  return lib[0];
 }
 /** 拼对了吗：玩家摆位的并集指纹 == 目标指纹（旋转/镜像/平移都算拼对）✓ */
 export function tangramChallengeSolved(state) {
@@ -270,9 +284,12 @@ export function tangramChallengeSolved(state) {
   if (!t) return false;
   const placed = state?.tangramPlaced ?? {};
   if (!Object.keys(placed).length) return false;
+  const solvedKey = t.key + "|" + placedSignature(placed);
+  if (_chSolvedMemo.key === solvedKey) return _chSolvedMemo.val;
+  let solvedVal = false;
 
   // ★★★ 2026-10-22（用户：「照着题目拼好了却**不自动完成**」）——
-  //   根因：吸附是 **0.2 格**（用户要求 ✓），而 polygonCells 只在**整数网格**上切小三角 ✗
+  //   根因：吸附是 **0.2 格**（用户要求 ✓），而 polygonCells 只在**整数网格**上算小三角 ✗
   //   ⇒ 位置带 0.2/0.4 偏移时算不出 cell ⇒ 指纹永远对不上 ✗
   //   ⇒ 判定时**把落点四舍五入到整格**再算 ✓（只影响判定，不改玩家看到的位置 ✓）
   const rounded = {};
@@ -280,11 +297,14 @@ export function tangramChallengeSolved(state) {
     rounded[id] = { ...cfg, dx: Math.round(Number(cfg?.dx ?? 0)), dy: Math.round(Number(cfg?.dy ?? 0)) };
   }
   const mine = placedCells(rounded);
-  if (!mine.length) return false;
-  if (cellsFingerprint(mine) === t.key) return true;
-  // 兜底：原始（未取整）也算一遍 —— 整数落点时两种结果相同 ✓
-  const raw = placedCells(placed);
-  return raw.length > 0 && cellsFingerprint(raw) === t.key;
+  if (mine.length && cellsFingerprint(mine) === t.key) solvedVal = true;
+  else {
+    // 兜底：原始（未取整）也算一遍 —— 整数落点时两种结果相同 ✓
+    const raw = placedCells(placed);
+    solvedVal = raw.length > 0 && cellsFingerprint(raw) === t.key;
+  }
+  _chSolvedMemo = { key: solvedKey, val: solvedVal };
+  return solvedVal;
 }
 /** 过关并进下一题（按目标难度累加 `tangramCleared`，奖励唯一输入）✓ */
 export function tangramAdvanceChallenge(state) {
@@ -318,6 +338,8 @@ export function tangramChallengeDiff(state) {
   const t = tangramChallengeTarget(state);
   if (!t) return { ok: false, missing: 0, extra: 0, reason: "no-target" };
   const placed = state?.tangramPlaced ?? {};
+  const diffKey = t.key + "|" + placedSignature(placed);
+  if (_chDiffMemo.key === diffKey) return _chDiffMemo.val;
   const rounded = {};
   for (const [id, cfg] of Object.entries(placed)) {
     rounded[id] = { ...cfg, dx: Math.round(Number(cfg?.dx ?? 0)), dy: Math.round(Number(cfg?.dy ?? 0)) };
@@ -349,11 +371,13 @@ export function tangramChallengeDiff(state) {
   //   ⇒ 缺口（归一化后 0..6 / 0..4）平移 **(+1, −2)** ⇒ 中心落到 SVG (100,100) = 屏幕正中 ✓
   const GHOST_OFFSET = { dx: 1, dy: -2 };
   const ghostCells = tgtCells.map(([x, y, k]) => [x + GHOST_OFFSET.dx, y + GHOST_OFFSET.dy, k]);
-  return {
+  const diffVal = {
     ok: missing === 0 && extra === 0,
     missing, extra,
     target: tgtCells.length, mine: mineCells.length,
     ghostCells,          // ★ 供棋盘画缺口 ✓
     holes: ghostCells.filter((c) => !mineSet.has((c[0]) + "," + (c[1]) + "," + (c[2]))),
   };
+  _chDiffMemo = { key: diffKey, val: diffVal };
+  return diffVal;
 }

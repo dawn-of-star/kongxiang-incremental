@@ -27,8 +27,10 @@ export function renderEternityUpgrades(state) {
   if (el["eternity-upg-epMult-cost"]) {
     el["eternity-upg-epMult-cost"].textContent = `花费 ${fmt(price, 0)} 永恒点`;
   }
+  // ★ 2026-12：一次调用（原来显示与按钮可用判断各调一次 `epMultAffordableIn` ✓）
+  const affordable = epMultAffordableIn(lv, ep);
   if (el["max-eternity-upg-epMult-n"]) {
-    el["max-eternity-upg-epMult-n"].textContent = fmt(epMultAffordableIn(lv, ep), 0);
+    el["max-eternity-upg-epMult-n"].textContent = fmt(affordable, 0);
   }
   const b = el["btn-eternity-upg-epMult"];
   if (b) {
@@ -36,7 +38,7 @@ export function renderEternityUpgrades(state) {
     b.disabled = !can;
   }
   const bm = el["btn-max-eternity-upg-epMult"];
-  if (bm) bm.disabled = !(epMultAffordableIn(lv, ep) > 0);
+  if (bm) bm.disabled = !(affordable > 0);
 }
 
 /**

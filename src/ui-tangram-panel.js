@@ -6,7 +6,6 @@
  *   · 只被 `ui.js` 的 render() 调用（单向依赖）
  */
 
-import { hasEternityMilestone } from "./config.js";
 import { D } from "./formulas.js";
 import { updateTabLocks } from "./lock-ui.js";
 import { paintTangramBoard, getSelectedPiece, setSelectedPiece } from "./tangram/board.js";
@@ -18,23 +17,10 @@ import { tangramRewardEffects } from "./tangram/core.js";
 import { el, safePaint, sci, uiHandlers } from "./ui-core.js";
 
 export function renderTangram(state) {
-  const ok = hasEternityMilestone(state, "em8");
-  if (el["tangram-hint"]) {
-    el["tangram-hint"].textContent = ok
-      ? "已达成 em8（永恒自动化）—— 但七巧板机制尚未实现，本页仍是骨架"
-      : "未解锁：需要达成 em8（永恒自动化）—— 该里程碑目前仍是占位（唯一 pending 的一条）";
-  }
-  if (el["tangram-progress"]) {
-    el["tangram-progress"].textContent = "骨架已就位 ｜ 覆盖率内核 / 三条轴 / 拼装 / 概率 / 挑战 = 未实现";
-  }
-  // ★ 三条轴的覆盖率读数 + 拼装挑战（**都还没有真实来源** ⇒ 一律写 "—"，不写 0% ✗）
-  //   ⚠️ 将来做覆盖率内核时，这里要改成：
-  //     ① 三个读数 ← `cov纵 / cov横 / cov斜`；
-  //     ② 同时用 `el["tg-cov-vert"].style.strokeDashoffset = 全长 × (1 − cov)` 点亮那三条线
-  //        （形制同暗物质面板的环 `darkm-ring-fill`）✓
-  for (const k of ["tangram-cov-vert", "tangram-cov-horz", "tangram-cov-diag"]) {
-    if (el[k]) el[k].textContent = "—";
-  }
+  // ★ 2026-12 清理：这里原来先写一遍「七巧板机制尚未实现 / 骨架已就位」的**过期占位文案**，
+  //   紧接着 `renderTangramReal(state)` 又把 `tangram-hint` / `tangram-progress` /
+  //   `tangram-cov-*` 全量覆盖 ⇒ 每帧白写 5 次 DOM + 一段已经撒谎的文案留在源码里 ✗
+  //   ⇒ 占位已删，真实数据只由 `renderTangramReal` 写 ✓
   // ★★★ 2026：**拼装挑战**真数据（难度 / 解法数 / 本档进度 / 是否拼对 / 通关总数）✓
   {
     const state2 = state;                      // 本函数里叫 state（不是 st）✓
@@ -60,7 +46,7 @@ export function renderTangram(state) {
       document.getElementById("tg-chal-hint").textContent = solved ? "已拼对，点「下一题」继续 ✓" : "把七块拼成题目形状（可旋转/翻转）";
     }
   }
-  // ★★★ 2026：用**真数据**覆盖上面的占位（实现在文件末尾）✓
+  // ★★★ 2026：真实面板（实现在下面 `renderTangramReal`）✓
   renderTangramReal(state);
   // ⚠️ 2026：`renderDreamPage(state)` **从这里搬走了** ——
   //   梦想页是**主控台**的子页，却挂在七巧板（永恒期）的渲染函数里 ⇒ 语义错、且
@@ -86,6 +72,15 @@ let tgBarBuilt = false;
 let tgAcqBuilt = false;
 let tgChalBound = false;
 let stRefForAcq = null;   // 获取卡片的按钮闭包要用（构建期没有 state ✓）
+
+/** ★ 2026-12：托盘槽位 NodeList 只查一次（原来 `paintTangramSlots` + `paintTangramThumbs` 每帧各查一次）✓ */
+let tgSlotsMemo = null;
+function tgSlots() {
+  if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return [];
+  if (tgSlotsMemo && tgSlotsMemo.length) return tgSlotsMemo;
+  tgSlotsMemo = document.querySelectorAll("#panel-tangram .tangram-slot");
+  return tgSlotsMemo;
+}
 
 /** 下一块（按面积从小到大）的步号；全齐 ⇒ -1 ✓ */
 function tgNextStep(st) {
@@ -217,9 +212,7 @@ safePaint("tangram-preview", () => paintChallengePreview(st));
 // ──────────────────────────────────────────────────────────
 /** 画 7 个托盘槽位：已获得高亮、选中描边、点击选中并重绘。 */
 function paintTangramSlots(st) {
-  const slots = typeof document !== "undefined"
-    ? document.querySelectorAll("#panel-tangram .tangram-slot")
-    : [];
+  const slots = tgSlots();
   for (let i = 0; i < slots.length && i < TANGRAM_PIECES.length; i++) {
     const node = slots[i];
     const piece = TANGRAM_PIECES[i];
@@ -386,7 +379,7 @@ function tgThumbSvg(piece) {
 
 function paintTangramThumbs(st) {
   if (typeof document === "undefined") return;
-  const slots = document.querySelectorAll("#panel-tangram .tangram-slot");
+  const slots = tgSlots();
   for (let i = 0; i < slots.length && i < TANGRAM_PIECES.length; i++) {
     const slot = slots[i];
     const piece = TANGRAM_PIECES[i];
@@ -469,10 +462,14 @@ function triVertsForPreview(x, y, t) {
  *
  * 判据**只读** `tangramRewardEffects()`（唯一聚合入口 ✓），不自己算 ✗
  */
+let tgRewardRowsMemo = null;
 export function paintRewardTableActive(state) {
   if (typeof document === "undefined") return;
-  const rows = document.querySelectorAll("#panel-tangram .tg-reward-table tr[data-reward]");
-  if (!rows.length) return;
+  if (!tgRewardRowsMemo || !tgRewardRowsMemo.length) {
+    tgRewardRowsMemo = document.querySelectorAll("#panel-tangram .tg-reward-table tr[data-reward]");
+    if (!tgRewardRowsMemo.length) return;
+  }
+  const rows = tgRewardRowsMemo;
   let rw;
   try {
     rw = tangramRewardEffects(state?.tangramCleared);

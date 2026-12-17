@@ -691,6 +691,42 @@ export function axisCoverageAll(placed) {
   return out;
 }
 
+/**
+ * ★★★ 2026-12：**摆位签名**（缓存键）—— 只有 rot / flip / dx / dy 影响几何 ✓
+ *
+ * 用途：`state.tangramPlaced` 是**就地修改**的（`state.tangramPlaced[id] = next`），
+ * 对象引用不会变 ⇒ 不能拿引用当缓存键；这个字符串只由 7 块的值拼出来（~1µs）✓
+ * ⚠️ 缺块与"dx=0 的块"必须不同 ⇒ 只对**已放下的块**追加片段 ✓
+ */
+export function placedSignature(placed) {
+  if (!placed) return "";
+  let s = "";
+  for (const p of TANGRAM_PIECES) {
+    const c = placed[p.id];
+    if (!c) continue;
+    s += p.id + (c.flip ? "F" : "N") + (c.rot ?? 0) + "," + (c.dx ?? 0) + "," + (c.dy ?? 0) + ";";
+  }
+  return s;
+}
+
+/**
+ * ★★★ 2026-12：**带缓存的覆盖率** —— `placedCoverage(placed)`。
+ *
+ * 为什么要缓存：`tangramCoverage(state)`（UI 每帧）+ `tangramAxisParams(state)`
+ * （formulas 每条 tick 多次：`countFreqAddTerm` / `conversion` / ZPE 引擎）
+ * 都在算**同一个** `axisCoverageAll(placedVertices(placed))` ——
+ * 实测一次 27µs；同一摆位重复算 5~10 次/帧 = 纯浪费（摆位一帧只变 0 次或 1 次）✓
+ * ⚠️ 返回的 `{vert,horz,diag}` 是**共享只读对象** —— 调用方不许改它 ✗
+ */
+let _placedCovMemo = { key: null, val: null };
+export function placedCoverage(placed) {
+  const key = placedSignature(placed);
+  if (_placedCovMemo.key === key && _placedCovMemo.val !== null) return _placedCovMemo.val;
+  const val = axisCoverageAll(placedVertices(placed));
+  _placedCovMemo = { key, val };
+  return val;
+}
+
 /** 两块**凸**板是否重叠 —— SAT（分离轴定理）；整数坐标下精确，不靠采样 ✓ */
 export function convexOverlap(a, b) {
   for (const poly of [a, b]) {

@@ -26,6 +26,9 @@ import {
 } from "../src/tangram/core.js";
 // ★ 2026-10-23：摆位/重置停车位断言要用
 import { resetTangramBoard, setTangramPlacement, rotateTangramPlacement, flipTangramPlacement, tangramChallengeDiff, tangramCoverage } from "../src/tangram/game.js";
+// ★ 2026-12：memo 正确性断言要用
+import { placedVertices, placedCells, cellsFingerprint, placedSignature } from "../src/tangram/core.js";
+import { tangramChallengeTarget, tangramChallengeSolved, autoPlaceTangram, takeTangramBack } from "../src/tangram/game.js";
 import { newState, serialize, deserialize } from "../src/state.js";
 // ★ 2026：抽取/兑换与覆盖率读数（引擎侧）
 // ★ 2026：图案库（由 `tools/tangram-patterns.mjs --write` 生成的 108 个真图案）
@@ -586,6 +589,48 @@ ck("④f 定点手算：大三角 II ⇒ 右边缘 0%、上边缘 0%、斜轴 50
   ck("⑯ 加成原点 = 三条轴共同交点 (4,4)",
     all && o[0] === TANGRAM_SIZE && o[1] === TANGRAM_SIZE,
     `bonusOrigin=(${o.join(",")})｜${TANGRAM_AXES.map((ax) => `${ax.name}:${at(ax.to) ? "到原点" : "过原点"}`).join("｜")}`);
+}
+
+// ══════════════════════════════════════════════════════════
+// ⑰ 2026-12：**每帧 memo 的正确性**（摆位 / 题目一变就必须失效）
+//   背景：每 50ms 的 render 里要问 target×4 / solved×2 / diff×1 / coverage×N ——
+//   实测 solved 0.23ms、coverage 27µs ⇒ 加了 memo（键 = 摆位签名 / 题面 key + 清除数）
+//   这里守：命中同一对象 ✓；状态一变 ⇒ 缓存失效，且结果 == 从头算 ✓
+// ══════════════════════════════════════════════════════════
+{
+  const s = newState();
+  s.eternityCount = 20;
+  s.tangramOwned = {};
+  for (const p of TANGRAM_PIECES) s.tangramOwned[p.id] = true;
+  for (const p of TANGRAM_PIECES) autoPlaceTangram(s, p.id);
+  const ref = () => axisCoverageAll(placedVertices(s.tangramPlaced));
+  const same = (a, b) => a.vert === b.vert && a.horz === b.horz && a.diag === b.diag;
+  const cov1 = tangramCoverage(s);
+  ck("⑰ 覆盖率 memo 命中且 == 从头算", same(cov1, ref()) && cov1 === tangramCoverage(s), JSON.stringify(cov1));
+  takeTangramBack(s, TANGRAM_PIECES[1].id);
+  const cov2 = tangramCoverage(s);
+  ck("⑰ 拿走一块 ⇒ 覆盖率缓存失效并 == 从头算", same(cov2, ref()), JSON.stringify(cov2));
+  resetTangramBoard(s);
+  ck("⑰ 重置后 == 从头算", same(tangramCoverage(s), ref()));
+  const tA = tangramChallengeTarget(s);
+  ck("⑰ target memo：同一状态返回同一对象", tA === tangramChallengeTarget(s));
+  const dA = tangramChallengeDiff(s);
+  ck("⑰ diff memo 命中且 ok == solved", dA === tangramChallengeDiff(s) && dA.ok === tangramChallengeSolved(s));
+  s.tangramCleared[0] += 1;
+  const dB = tangramChallengeDiff(s);
+  ck("⑰ cleared 变 ⇒ target/diff 缓存失效（对象换新）", dB !== dA);
+  // solved 与独立重算一致（独立重算 = 走 core 的 placedCells + cellsFingerprint）
+  const indep = () => {
+    const t = tangramChallengeTarget(s);
+    const rounded = {};
+    for (const [id, cfg] of Object.entries(s.tangramPlaced ?? {})) rounded[id] = { ...cfg, dx: Math.round(Number(cfg?.dx ?? 0)), dy: Math.round(Number(cfg?.dy ?? 0)) };
+    const mine = placedCells(rounded);
+    return mine.length > 0 && cellsFingerprint(mine) === t.key;
+  };
+  ck("⑰ solved == 独立重算", tangramChallengeSolved(s) === indep());
+  setTangramPlacement(s, TANGRAM_PIECES[0].id, { dx: 2.4, dy: 2.4 }, true);
+  ck("⑰ 摆位变 ⇒ solved 缓存失效并 == 独立重算", tangramChallengeSolved(s) === indep());
+  ck("⑰ 摆位签名：缺块 ≠ 有块", placedSignature({}) !== placedSignature(s.tangramPlaced));
 }
 
 console.log();

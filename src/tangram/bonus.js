@@ -14,8 +14,7 @@
  *
  * ⚠️ 独立模块（`formulas.js`/`config.js` 各只加一行调用）✓
  */
-import { axisCoverageAll } from "./core.js";
-import { placedVertices } from "./core.js";
+import { placedCoverage } from "./core.js";
 import { spaceDuMult } from "../space/core.js";
 
 /** 三条轴的端点（唯一数据源）✓ */
@@ -50,7 +49,9 @@ function mixLog(cov, { lo, hi }) {
 
 /** 当前三轴覆盖率 → 三个参数 ✓（每帧调；纯算术，无副作用） */
 export function tangramAxisParams(state) {
-  const cov = axisCoverageAll(placedVertices(state?.tangramPlaced));
+  // ★ 2026-12：走 `placedCoverage` 的 memo —— 这个函数每 tick 被 formulas 调多次，
+  //   以前每次都重算 axisCoverageAll（27µs）；摆位不变时直接命中 ✓
+  const cov = placedCoverage(state?.tangramPlaced);
   return {
     engineLevel: Math.floor(mixLog(cov.vert, TANGRAM_AXES_RANGE.engineLevel)),
     convRate: mixLog(cov.horz, TANGRAM_AXES_RANGE.convRate),

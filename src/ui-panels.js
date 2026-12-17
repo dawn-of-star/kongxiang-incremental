@@ -7,7 +7,7 @@
  *   · 仍然只通过 `./ui-core.js` 拿 DOM 地基，不反向 import ui.js
  */
 
-import { BASE, DE_MILESTONES, DE_UPGRADES, ETERNITY, eternityGain, MATTER_B_KMAX, MATTER_B_KNEE, PAGE_KEYS, REPEATABLE, TIER_MILESTONES, VOID_UPGRADES, ZPE_ENGINE, ZPE_MILESTONES, dreamUpgradeEffects, effectiveEngineLevel, engineBonusMult, eternityPointGain, markPageUnlocked, matterTotalExponent, pageUnlocked, qOf, quantumZpeMultBonus, tierMilestonesDone, zpeEngineAddBonus, zpeEngineCost, zpeEngineCountFreqUnlocked, zpeEngineLevel, zpeEngineMultBonus, zpeEngineProdMult, zpeEngineStepMult, zpeEngineUnlocked } from "./config.js";
+import { BASE, DE_MILESTONES, DE_UPGRADES, ETERNITY, ETERNITY_GOAL, eternityGain, MATTER_B_KMAX, MATTER_B_KNEE, PAGE_KEYS, REPEATABLE, TIER_MILESTONES, VOID_UPGRADES, ZPE_ENGINE, ZPE_MILESTONES, dreamUpgradeEffects, effectiveEngineLevel, engineBonusMult, eternityPointGain, markPageUnlocked, matterTotalExponent, pageUnlocked, qOf, quantumZpeMultBonus, tierMilestonesDone, zpeEngineAddBonus, zpeEngineCost, zpeEngineCountFreqUnlocked, zpeEngineLevel, zpeEngineMultBonus, zpeEngineProdMult, zpeEngineStepMult, zpeEngineUnlocked } from "./config.js";
 import { affordableCount, lastMatterRatePerSecond, zpeEngineAffordable } from "./engine.js";
 import { D, conversion, darkEnergyMultiplier, darkEnergyRate, deUpgradeCost, effectiveTraps, entropyRate, globalMultiplierParts, isAutoAcquire, particleRate, repeatableCost, trapCost, voidUpgradeCost, zpeBaseMultiplier, zpeMultiplier, zpeProductionPenalty, zpeRate } from "./formulas.js";
 import { deLevelOf, levelOf } from "./state.js";
@@ -16,6 +16,9 @@ import { renderEternityMilestones, renderEternityUpgrades } from "./ui-eternity.
 import Decimal from "../dist/break_eternity.esm.js";
 
 let lastLogSig = "";
+
+/** ★ 2026-12：永恒门槛的文案只格式化一次（原来 `renderEternityPanel` 每帧 `sci(Decimal.pow(...))` 4 次）✓ */
+const ETERNITY_GOAL_TEXT = sci(ETERNITY_GOAL);
 
 /**
  * 界面物质速率：**直接显示引擎上一步实际发出的速率**（`lastMatterRate`）。
@@ -200,8 +203,7 @@ export function renderVoidPanel(state) {
 export function renderEternityPanel(state) {
   // ── 永恒（**先占位**：只显示门槛与"本次可得"，还没有永恒动作）──
   {
-    const goal = new Decimal(10).pow(ETERNITY.goalLog10);
-    const can = state.infinityPoints.gte(goal);
+    const can = state.infinityPoints.gte(ETERNITY_GOAL);
     // ★★ 2025 补漏：永恒页**也**必须走「曾经解锁过」的永久记录 ——
     //   原来这里直接 `can ? "可永恒" : "锁"`，而 `can` 看的是**本轮 IP** ⇒
     //   永恒后 IP 归零，标签立刻变回"锁"，玩家以为自己丢了永恒页 ✗
@@ -218,11 +220,11 @@ export function renderEternityPanel(state) {
       el["eternity-hint"].hidden = can;
       if (!can) {
         el["eternity-hint"].textContent = perma
-          ? `本轮待推进：无限点重新攒到 ${sci(Decimal.pow(10, ETERNITY.goalLog10))} 即可再永恒（永恒点与进度不丢）`
-          : `尚未解锁：需要无限点达到 ${sci(Decimal.pow(10, ETERNITY.goalLog10))}`;
+          ? `本轮待推进：无限点重新攒到 ${ETERNITY_GOAL_TEXT} 即可再永恒（永恒点与进度不丢）`
+          : `尚未解锁：需要无限点达到 ${ETERNITY_GOAL_TEXT}`;
       }
     }
-    if (el["eternity-need-inline"]) el["eternity-need-inline"].textContent = sci(Decimal.pow(10, ETERNITY.goalLog10));
+    if (el["eternity-need-inline"]) el["eternity-need-inline"].textContent = ETERNITY_GOAL_TEXT;
     if (el["eternity-progress"]) {
       // ★ 2025：IP 数值统一 `sci` ✓
       el["eternity-progress"].textContent = can
@@ -247,7 +249,7 @@ export function renderEternityPanel(state) {
     //        两处不一致 ⇒ 已统一到 308.25 ✓）
     el["eternity-status"].textContent = can
       ? "可永恒"
-      : `需要 ${sci(Decimal.pow(10, ETERNITY.goalLog10))} 无限点`;
+      : `需要 ${ETERNITY_GOAL_TEXT} 无限点`;
   }
 }
 

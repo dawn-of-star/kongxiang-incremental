@@ -20,6 +20,7 @@
  */
 import {
   TANGRAM_SIZE, TANGRAM_PIECES, placePieceVerts, placementOf, snapPoint, convexOverlap, cellsFromFingerprint,
+  placedSignature,
 } from "./core.js";
 import { setTangramPlacement, tangramCoverage, tangramChallengeTarget, transformPieceInPlace, tangramChallengeDiff } from "./game.js";
 
@@ -143,55 +144,71 @@ export function paintTangramBoard(state) {
   //   **棋盘上不画目标图案**：棋盘是给「三条轴覆盖率」用的（你摆块、盖线、拿加成），
   //   而拼装挑战的"题目"只作为**小预览**出现在挑战卡片里 ✓
   //   （原来把题目铺在主棋盘上 = 把两个机制混在一起，还糊住了覆盖率视野 ✗）
-  // ② 玩家板块（每帧重建 —— 只有 ≤7 个多边形，成本可忽略 ✓）
-  layerPieces.textContent = "";
-  const placedEntries = TANGRAM_PIECES.filter((p) => state?.tangramPlaced?.[p.id]);
-  for (const p of TANGRAM_PIECES) {
-    const cfg = state?.tangramPlaced?.[p.id];
-    if (!cfg) continue;
-    const verts = placePieceVerts(p, cfg);
-    const poly = document.createElementNS(SVG_NS, "polygon");
-    poly.setAttribute("points", verts.map(([x, y]) => toSvg(x, y).join(",")).join(" "));
-    // ★★★ 2026-10-22（用户：「**建议可覆盖（但覆盖区域红色阴影处理）**」）——
-    //   与其它已放板块**相交** ⇒ 标红（整块红，比算真实交集便宜且够醒目 ✓）
-    //   ⚠️ 覆盖率本身按**并集**算（`axisCoverageAll` 会合并区间 ✓）⇒ 叠放**不会**白送覆盖率 ✓
-    let overlap = false;
-    for (const other of placedEntries) {
-      if (other.id === p.id) continue;
-      if (convexOverlap(verts, placePieceVerts(other, state.tangramPlaced[other.id]))) { overlap = true; break; }
+  // ★★★ 2026-12 优化：**别每帧重建 SVG 节点** —— 原来每 50ms 一次 `textContent = ""` +
+  //   重新 createElementNS ≤7 个 polygon（外加缺口层），在真浏览器里 = 20 次/秒的
+  //   DOM 拆建 + 样式重算（Node 假 DOM 的 render-profile 看不到这笔账 ✗）
+  //   ⇒ 摆位签名（+ 选中态）没变就**一个节点都不动**；变了才重建 ✓
+  const placedSig = placedSignature(state?.tangramPlaced);
+  const pieceKey = placedSig + "|" + (selectedId ?? "");
+  if (layerPieces.dataset.tgKey !== pieceKey) {
+    layerPieces.dataset.tgKey = pieceKey;
+    layerPieces.textContent = "";
+    const placedEntries = TANGRAM_PIECES.filter((p) => state?.tangramPlaced?.[p.id]);
+    for (const p of TANGRAM_PIECES) {
+      const cfg = state?.tangramPlaced?.[p.id];
+      if (!cfg) continue;
+      const verts = placePieceVerts(p, cfg);
+      const poly = document.createElementNS(SVG_NS, "polygon");
+      poly.setAttribute("points", verts.map(([x, y]) => toSvg(x, y).join(",")).join(" "));
+      // ★★★ 2026-10-22（用户：「**建议可覆盖（但覆盖区域红色阴影处理）**」）——
+      //   与其它已放板块**相交** ⇒ 标红（整块红，比算真实交集便宜且够醒目 ✓）
+      //   ⚠️ 覆盖率本身按**并集**算（`axisCoverageAll` 会合并区间 ✓）⇒ 叠放**不会**白送覆盖率 ✓
+      let overlap = false;
+      for (const other of placedEntries) {
+        if (other.id === p.id) continue;
+        if (convexOverlap(verts, placePieceVerts(other, state.tangramPlaced[other.id]))) { overlap = true; break; }
+      }
+      poly.setAttribute("class", "tg-piece-poly" + (overlap ? " tg-overlap" : "")
+        + (selectedId === p.id ? " tg-selected" : ""));
+      poly.dataset.piece = p.id;
+      layerPieces.appendChild(poly);
     }
-    poly.setAttribute("class", "tg-piece-poly" + (overlap ? " tg-overlap" : "")
-      + (selectedId === p.id ? " tg-selected" : ""));
-    poly.dataset.piece = p.id;
-    layerPieces.appendChild(poly);
   }
 
   // ★★ 2026-10-22（用户：「试试吧」）—— **把缺口画出来**（淡红小三角）✓
   //   `tangramChallengeDiff().holes` 已经对齐到玩家形状的左下角 ✓
   //   ⚠️ 只在有题目时画 ✓；异常一律吞掉（画图不该让棋盘挂掉 ✗）
+  //   ★ 2026-12：缺口层同样按签名跳过重建（`holes` 只取决于题面 key + 摆位签名 ✓）
   try {
     const layerMissing = svg.querySelector("#tg-missing-layer");
     if (layerMissing) {
-      layerMissing.textContent = "";
-      const diff = tangramChallengeDiff(state);
-      if (diff && Array.isArray(diff.holes) && diff.holes.length && diff.holes.length <= 128) {
-        for (const [cx, cy, k] of diff.holes) {
-          const poly = document.createElementNS(SVG_NS, "polygon");
-          const verts = triVerts(cx, cy, k);
-          poly.setAttribute("points", verts.map(([x, y]) => toSvg(x, y).join(",")).join(" "));
-          poly.setAttribute("class", "tg-missing-cell");
-          layerMissing.appendChild(poly);
+      const targetKeyNow = tangramChallengeTarget(state)?.key ?? "";
+      const holeKey = placedSig + "|" + targetKeyNow;
+      if (layerMissing.dataset.tgKey !== holeKey) {
+        layerMissing.dataset.tgKey = holeKey;
+        layerMissing.textContent = "";
+        const diff = tangramChallengeDiff(state);
+        if (diff && Array.isArray(diff.holes) && diff.holes.length && diff.holes.length <= 128) {
+          for (const [cx, cy, k] of diff.holes) {
+            const poly = document.createElementNS(SVG_NS, "polygon");
+            const verts = triVerts(cx, cy, k);
+            poly.setAttribute("points", verts.map(([x, y]) => toSvg(x, y).join(",")).join(" "));
+            poly.setAttribute("class", "tg-missing-cell");
+            layerMissing.appendChild(poly);
+          }
         }
       }
     }
   } catch { /* 缺口提示失败不影响棋盘 */ }
 
-  // ③ 三条轴的高亮（dashoffset = 全长 × (1 − cov)）✓
+  // ③ 三条轴的高亮（dashoffset = 全长 × (1 − cov)）✓ —— 值没变就不写属性 ✓
   const cov = tangramCoverage(state);
   const dashes = [["tg-cov-vert", cov.vert, 100], ["tg-cov-horz", cov.horz, 100], ["tg-cov-diag", cov.diag, 141.42]];
   for (const [id, c, len] of dashes) {
     const el = document.getElementById(id);
-    if (el) el.setAttribute("stroke-dashoffset", String(len * (1 - Math.min(1, Math.max(0, c)))));
+    if (!el) continue;
+    const v = String(len * (1 - Math.min(1, Math.max(0, c))));
+    if (el.dataset.tgDash !== v) { el.dataset.tgDash = v; el.setAttribute("stroke-dashoffset", v); }
   }
 }
 

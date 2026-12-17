@@ -36,9 +36,16 @@ export const ETERNITY = {
   /** 指数偏移 0.7 */
   offset: 0.7 };
 
+/**
+ * ★ 2026-12：**永恒门槛的 Decimal 值**（= `10^goalLog10`）—— 预计算一次。
+ * 原来 `canEternity` / `eternityPointGain` / `renderEternityPanel` 各自 `new Decimal(10).pow(...)`：
+ * 光是 UI 每帧（50ms）就重算 5 次 ✗ ⇒ 现在唯一真值 = 这个常量（仍由 goalLog10 推出，不写死）✓
+ */
+export const ETERNITY_GOAL = new Decimal(10).pow(ETERNITY.goalLog10);
+
 /** 能不能永恒（门槛 = 无限点 1e308.25） */
 export function canEternity(state) {
-  return (state.infinityPoints ?? 0).gte(new Decimal(10).pow(ETERNITY.goalLog10));
+  return (state.infinityPoints ?? 0).gte(ETERNITY_GOAL);
 }
 
 // ══════════════════════════════════════════════════════════
@@ -599,8 +606,9 @@ export const ETERNITY_MILESTONES = [
  * 注意与 `pageUnlocked` 的区别：那是**页面**解锁的永久记录；这里是**里程碑达成**。
  * 两者都永不重置，但判定源不同（这里读永恒次数，永恒次数本来就永久保留 ✓）。
  */
+const ETERNITY_MILESTONE_BY_ID = new Map(ETERNITY_MILESTONES.map((m) => [m.id, m]));
 export function hasEternityMilestone(state, id) {
-  const m = ETERNITY_MILESTONES.find((x) => x.id === id);
+  const m = ETERNITY_MILESTONE_BY_ID.get(id);       // ★ 2026-12：O(1) 查表（原来每次 .find 扫全表）
   if (!m) return false;
   return (state?.eternityCount ?? 0) >= m.need;
 }
@@ -666,7 +674,7 @@ export function em7BonusMult(state) {
  * @returns {number} 实际变化量（可能小于请求量，被窗口预算削减）
  */
 export function eternityPointGain(infinityPoints) {
-  if (infinityPoints.lt(new Decimal(10).pow(ETERNITY.goalLog10))) return new Decimal(0);
+  if (infinityPoints.lt(ETERNITY_GOAL)) return new Decimal(0);
   const ep = new Decimal(ETERNITY.base).pow(
     infinityPoints.log10().div(ETERNITY.divisor).sub(ETERNITY.offset),
   ).floor();
