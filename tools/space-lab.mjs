@@ -202,6 +202,27 @@ console.log("=".repeat(96));
 }
 
 {
+  const raw = { space: {
+    se: "-5", st: "Infinity", ipPeak: "NaN", bestIp: -7, bestEp: "NaN",
+    challenge: true, challengeSe: "-3", challengeSeBase: "4",
+    upgrades: { du1: 3.9, du2: true, du7: 1, du11: "true", evil: 99 },
+  } };
+  const sp = deserialize(raw).state.space;
+  ck("损坏空间存档：负值/非有限值归零、等级取整、单次归一、未知 du 丢弃",
+    sp.se.eq(0) && sp.st.eq(0) && sp.ipPeak.eq(0) && sp.bestIp.eq(0)
+      && sp.bestEp.eq(0) && sp.challengeSe.eq(0) && sp.bestEp.eq(0)
+      && sp.challengeSeBase.eq(4) && sp.upgrades.du1 === 3 && sp.upgrades.du2 === 1
+      && sp.upgrades.du7 === true && sp.upgrades.du11 === undefined && sp.upgrades.evil === undefined,
+    `upgrades=${JSON.stringify(sp.upgrades)}｜se=${sp.se}｜st=${sp.st}`);
+  ck("spaceLevel 对非法实时值不产生 Infinity/NaN",
+    spaceLevel({ space: { upgrades: { du1: Infinity, du2: -3, du3: "NaN", du4: true } } }, "du1") === 0
+      && spaceLevel({ space: { upgrades: { du1: Infinity, du2: -3, du3: "NaN", du4: true } } }, "du2") === 0
+      && spaceLevel({ space: { upgrades: { du1: Infinity, du2: -3, du3: "NaN", du4: true } } }, "du3") === 0
+      && spaceLevel({ space: { upgrades: { du1: Infinity, du2: -3, du3: "NaN", du4: true } } }, "du4") === 1,
+    "Infinity/-3/NaN⇒0｜true⇒1");
+}
+
+{
   const s = newState();
   s.eternityPoints = D("1e1200");
   s.eternityCount = D(5);

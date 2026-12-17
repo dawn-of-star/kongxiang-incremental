@@ -8,6 +8,7 @@ import { NEKO, PAGE_KEYS } from "../config.js";
 import { D } from "./helpers.js";
 import { LOG_MAX } from "./log.js";
 import { newState } from "./schema.js";
+import { SPACE_UPGRADES } from "../space/config.js";
 import Decimal from "../../dist/break_eternity.esm.js";
 
 /** ★ 2026：读档自愈的夹取值（非有限资源 ⇒ 1e308，不是 0）✓ */
@@ -298,36 +299,43 @@ export function deserialize(raw) {
   s.tangramChallengeThisEternity = num(raw.tangramChallengeThisEternity, 0);
   s.tangramSeed = raw.tangramSeed == null ? null : num(raw.tangramSeed, 0);
 
-  s.space = restoreSpace(raw.space, dec, num);
+  s.space = restoreSpace(raw.space, dec);
   return { state: s, ok: true };
 }
 /**
  * ★ 2026-10-25：空间膨胀状态白名单（从 deserialize 拆出，控制函数预算）。
  * @param {object|undefined} raw 存档里的 raw.space
  * @param {(v:any)=>any} dec Decimal 解码
- * @param {(v:any,d:number)=>number} num 数字解码
  */
-function restoreSpace(raw, dec, num) {
+function restoreSpace(raw, dec) {
   const sp = raw && typeof raw === "object" ? raw : {};
   const upgrades = {};
   if (sp.upgrades && typeof sp.upgrades === "object") {
+    const known = new Map(SPACE_UPGRADES.map((u) => [u.id, u]));
     for (const [id, v] of Object.entries(sp.upgrades)) {
-      if (v === true) upgrades[id] = true;
-      else {
-        const n = num(v, 0);
-        if (n > 0) upgrades[id] = n;
+      const cfg = known.get(id);
+      if (!cfg) continue;                         // 只认配置表里的 du，丢弃未知键
+      if (cfg.repeatable) {
+        const n = v === true ? 1 : Number(v);
+        if (Number.isFinite(n) && n > 0) upgrades[id] = Math.min(Number.MAX_SAFE_INTEGER, Math.floor(n));
+      } else if (v === true || (Number.isFinite(Number(v)) && Number(v) > 0)) {
+        upgrades[id] = true;                      // 单次升级统一成 true
       }
     }
   }
+  const nonNeg = (v) => {
+    const d = dec(v);
+    return d.lt(0) ? D(0) : d;
+  };
   return {
-    se: dec(sp.se),
-    st: dec(sp.st),
+    se: nonNeg(sp.se),
+    st: nonNeg(sp.st),
     challenge: sp.challenge === true,
-    ipPeak: dec(sp.ipPeak),
-    bestIp: dec(sp.bestIp),
-    bestEp: dec(sp.bestEp),
-    challengeSe: dec(sp.challengeSe),
-    challengeSeBase: dec(sp.challengeSeBase),
+    ipPeak: nonNeg(sp.ipPeak),
+    bestIp: nonNeg(sp.bestIp),
+    bestEp: nonNeg(sp.bestEp),
+    challengeSe: nonNeg(sp.challengeSe),
+    challengeSeBase: nonNeg(sp.challengeSeBase),
     upgrades,
   };
 }
