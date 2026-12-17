@@ -18,6 +18,7 @@ import {
 } from "../src/space/core.js";
 import { eternityGain } from "../src/config.js";
 import { tangramPassiveIpGain } from "../src/tangram/passive.js";
+import { spaceProgressPercent, spaceViewState } from "../src/space/view.js";
 
 const D = (x) => new Decimal(x);
 let fails = 0;
@@ -220,6 +221,29 @@ console.log("=".repeat(96));
       && spaceLevel({ space: { upgrades: { du1: Infinity, du2: -3, du3: "NaN", du4: true } } }, "du3") === 0
       && spaceLevel({ space: { upgrades: { du1: Infinity, du2: -3, du3: "NaN", du4: true } } }, "du4") === 1,
     "Infinity/-3/NaN⇒0｜true⇒1");
+}
+
+{
+  const half = (() => {
+    const s = newState();
+    s.pageUnlocked.space = true;
+    s.eternityPoints = D("1e2400");
+    return spaceViewState(s);
+  })();
+  const reset = newState();
+  reset.pageUnlocked.space = true;
+  reset.eternityPoints = D(0);
+  reset.space.bestEp = D("1e3600");
+  reset.space.bestIp = D("1e2000");
+  reset.infinityPoints = D(0);
+  const achieved = spaceViewState(reset);
+  ck("目标进度：解锁点0%、1e2400=50%、达到1e3600后重置仍显示已达成100%",
+    Math.abs(spaceProgressPercent(D("1e1200"))) < 1e-12
+      && Math.abs(half.progressPct - 50) < 1e-9
+      && achieved.targetReached === true && achieved.progressPct === 100
+      && achieved.bestIp.eq(D("1e2000")) && achieved.unlocked === true,
+    `解锁=${spaceProgressPercent(D("1e1200")).toFixed(3)}%｜1e2400=${half.progressPct.toFixed(3)}%`
+      + `｜已达成=${achieved.targetReached} ${achieved.progressPct}%｜峰值IP=${String(achieved.bestIp).slice(0, 12)}`);
 }
 
 {

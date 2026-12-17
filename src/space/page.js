@@ -8,9 +8,10 @@ import Decimal from "../../dist/break_eternity.esm.js";
 import { markPageUnlocked } from "../config.js";
 import { startSpaceChallenge } from "../engine.js";
 import { buySpaceUpgrade, spaceCanBuy, spaceUpgradeCost, spaceUpgradeLevel } from "./upgrades.js";
-import { exitSpaceChallenge, spaceUnlocked } from "./core.js";
+import { exitSpaceChallenge } from "./core.js";
 import { fmt, sci } from "../ui-core.js";
 import { SPACE_DESIGN, SPACE_UPGRADES } from "./config.js";
+import { spaceViewState } from "./view.js";
 
 const D = (x) => new Decimal(x ?? 0);
 const cardRefs = new Map();
@@ -184,15 +185,11 @@ export function renderSpace(state) {
   lastState = state;
 
   const sp = state.space ?? {};
-  const se = D(sp.se);
-  const st = D(sp.st);
-  const ep = D(state.eternityPoints);
-  const ipPeak = D(sp.ipPeak ?? state.maxIpThisEternity ?? state.infinityPoints);
-  const challenge = sp.challenge === true;
+  // 展示口径：IP/EP 取历史峰值，避免达成目标后因挑战/永恒重置把「已达成」翻回「进行中」。
+  const view = spaceViewState(state);
+  const { se, st, ep, bestIp, challenge, unlocked } = view;
   const unlockEp = D(SPACE_DESIGN.unlockEp);
-  const unlocked = spaceUnlocked(state);
-  if (unlocked) markPageUnlocked(state, "space");
-  const targetEp = D(SPACE_DESIGN.targetEp);
+  if (unlocked && state.pageUnlocked?.space !== true) markPageUnlocked(state, "space");
 
   // 解锁点是 EP ≥ 1e1200，不是第一次永恒：flyout 保留可见，但未达成时锁住。
   const flyout = document.getElementById("flyout-eternity-space");
@@ -217,18 +214,15 @@ export function renderSpace(state) {
   setText("space-se", fmt(se, 0));
   setText("space-st", fmt(st, 2));
   setText("space-ep-now", fmt(ep, 0));
-  setText("space-ip-peak", fmt(ipPeak, 0));
+  setText("space-ip-peak", fmt(bestIp, 0));
   setText("space-challenge-badge", !unlocked ? "未解锁" : (challenge ? "挑战中" : "未进入"));
-  setText("space-target-badge", !unlocked ? "未解锁" : (ep.gte(targetEp) ? "已达成" : "进行中"));
+  setText("space-target-badge", !unlocked ? "未解锁" : (view.targetReached ? "已达成" : "进行中"));
   setText("space-challenge-line", !unlocked
     ? `需要永恒点达到 ${sci(unlockEp)} 后解锁（当前只展示 UI）`
     : (challenge ? "当前：挑战中 · 最终收益 ^0.5" : "进入时自动执行一次永恒重置（保留七巧板 / 暗物质）"));
 
-  const pct = (() => {
-    if (!ep.gt(0) || !targetEp.gt(0)) return 0;
-    const p = ep.log10().div(targetEp.log10()).toNumber() * 100;
-    return Number.isFinite(p) ? Math.max(0, Math.min(100, p)) : 0;
-  })();
+  // 进度从解锁点 1e1200 起算到目标 1e3600：解锁瞬间 0%，目标处 100%（历史峰值）。
+  const pct = view.progressPct;
   const fill = document.getElementById("space-ep-progress");
   if (fill) fill.style.width = `${pct.toFixed(1)}%`;
 
@@ -251,11 +245,17 @@ export function renderSpace(state) {
       ref.lv.textContent = u.repeatable ? `Lv ${fmt(D(level), 0)}` : (owned ? "已购买" : "未购买");
       ref.cost.textContent = `${u.repeatable ? "下一级" : "价格"} ${sci(cost)} ${unit}`;
       const can = spaceCanBuy(state, u.id);
-      ref.btn.textContent = owned
-        ? "已购买"
-        : can ? `购买 · ${sci(cost)} ${unit}` : `${unit} 不足`;
-      ref.btn.disabled = owned || !can;
-      ref.btn.title = owned ? "单次升级已购买" : can ? "点击购买" : `还差 ${sci(cost.sub(D(u.currency === "se" ? sp.se : sp.st)))} ${unit}`;
+      if (!unlocked) {
+        ref.btn.textContent = "未解锁";
+        ref.btn.disabled = true;
+        ref.btn.title = `需要永恒点达到 ${sci(unlockEp)}`;
+      } else {
+        ref.btn.textContent = owned
+          ? "已购买"
+          : can ? `购买 · ${sci(cost)} ${unit}` : `${unit} 不足`;
+        ref.btn.disabled = owned || !can;
+        ref.btn.title = owned ? "单次升级已购买" : can ? "点击购买" : `还差 ${sci(cost.sub(D(u.currency === "se" ? sp.se : sp.st)))} ${unit}`;
+      }
     }
     ref.box.classList.toggle("space-upg--owned", !u.repeatable && (raw === true || level > 0));
   }
