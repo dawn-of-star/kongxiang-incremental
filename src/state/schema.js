@@ -221,7 +221,7 @@ export function newState() {
     tangramCleared: [0, 0, 0, 0, 0, 0],   // 拼装挑战：每档已清数（奖励唯一输入）
     tangramChallenge: { solved: 0 },      // 挑战进度
     /**
-     * ★ 2026-10-25：空间膨胀（UI 已接，引擎待接线）
+     * ★ 2026-10-25：空间膨胀（引擎/页面已接；du8/du10 暂缓）
      *   se/st 双货币；challenge=是否在挑战内；ipPeak=挑战内 IP 峰值；
      *   upgrades=du 等级/单次标记；challengeSe=本次挑战已结算的 SE（用于增量结算）。
      *   ⚠️ 这是存档字段：serialize 全量、deserialize 显式白名单必须同步 ✓

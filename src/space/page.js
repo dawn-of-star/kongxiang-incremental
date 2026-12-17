@@ -17,6 +17,7 @@ const D = (x) => new Decimal(x ?? 0);
 const cardRefs = new Map();
 let built = false;
 let lastState = null;
+let progressBar = null;
 
 function h(tag, cls, text) {
   const n = document.createElement(tag);
@@ -39,7 +40,7 @@ function statusCard(title, id) {
   const box = h("div", "space-status-card");
   const head = h("div", "space-status-head");
   head.appendChild(h("h3", null, title));
-  const badge = h("span", "badge space-badge", "未接线");
+  const badge = h("span", "badge space-badge", "测试中");
   badge.id = id;
   head.appendChild(badge);
   box.appendChild(head);
@@ -61,6 +62,7 @@ function upgradeCard(u) {
   meta.appendChild(cost);
   box.appendChild(meta);
   const btn = h("button", "btn space-upg-btn", u.deferred ? "暂缓（IP 禁令）" : "购买");
+  btn.id = `space-btn-${u.id}`;
   btn.type = "button";
   btn.disabled = true;
   btn.title = u.deferred ? u.deferredReason : "";
@@ -140,6 +142,12 @@ function build() {
   targetGrid.appendChild(ipPeak);
   target.appendChild(targetGrid);
   const bar = h("div", "space-progress");
+  bar.setAttribute("role", "progressbar");
+  bar.setAttribute("aria-label", "空间膨胀目标进度");
+  bar.setAttribute("aria-valuemin", "0");
+  bar.setAttribute("aria-valuemax", "100");
+  bar.setAttribute("aria-valuenow", "0");
+  progressBar = bar;
   const barFill = h("div", "space-progress-fill");
   barFill.id = "space-ep-progress";
   bar.appendChild(barFill);
@@ -176,7 +184,7 @@ function setText(id, value) {
 
 /**
  * 每帧刷新（只改文本/进度，不重建）。
- * @param {object} state 主 state；没有空间字段时显示 0 / 未接线，不报错。
+ * @param {object} state 主 state；没有空间字段时按 0 / 未解锁显示，不报错。
  */
 export function renderSpace(state) {
   if (typeof document === "undefined") return;
@@ -225,6 +233,7 @@ export function renderSpace(state) {
   const pct = view.progressPct;
   const fill = document.getElementById("space-ep-progress");
   if (fill) fill.style.width = `${pct.toFixed(1)}%`;
+  progressBar?.setAttribute("aria-valuenow", pct.toFixed(1));
 
   const levels = sp.upgrades ?? {};
   for (const u of SPACE_UPGRADES) {
@@ -257,6 +266,7 @@ export function renderSpace(state) {
         ref.btn.title = owned ? "单次升级已购买" : can ? "点击购买" : `还差 ${sci(cost.sub(D(u.currency === "se" ? sp.se : sp.st)))} ${unit}`;
       }
     }
+    ref.btn.setAttribute("aria-label", `${u.id} ${u.name}：${ref.btn.textContent}`);
     ref.box.classList.toggle("space-upg--owned", !u.repeatable && (raw === true || level > 0));
   }
 

@@ -77,8 +77,8 @@ export const SPACE_UPGRADES = [
   {
     id: "du4", name: "免费 ZPE 引擎", slot: "有效引擎等级",
     currency: "se", repeatable: true,
-    effect: "+10n 级 · 软上限 1e6 级",
-    desc: "按购买次数给七巧板系统增加免费 ZPE 引擎等级；1e6 级前正常，1e8 级时每级效果降到初值 50%，之后继续递减但总量仍增加。",
+    effect: "+10·n_eff 级 · 软上限 1e6 级后继续增长",
+    desc: "按购买次数给 ZPE 引擎增加免费等级：1e6 级前 n_eff=n；超过后 n_eff=C+(n−C)/(1+0.5·log10(n/C))。到 1e8 级时超出部分的平均每级效率=初值 50%，总量仍增加。",
     cost: "4 SE 起 · ×1.6^n",
     baseCost: "4", costMult: 1.6,
   },
@@ -93,8 +93,8 @@ export const SPACE_UPGRADES = [
   {
     id: "du6", name: "计数频率倍率", slot: "计数频率加法项",
     currency: "se", repeatable: true,
-    effect: "×(1 + 0.5√n) · 软上限 1e8 级",
-    desc: "按购买次数的开根，给计数频率一个倍率加成；1e8 级前正常，1e10 级时每级效果降到初值 50%，之后继续递减但总量仍增加。",
+    effect: "×(1 + 0.5√n_eff) · 软上限 1e8 级后继续增长",
+    desc: "按购买次数开根给计数频率加成；1e8 级前 n_eff=n，超过后 n_eff=C+(n−C)/(1+0.5·log10(n/C))。到 1e10 级时超出部分的平均每级效率=初值 50%，总量仍增加。",
     cost: "6 SE 起 · ×1.6^n",
     baseCost: "6", costMult: 1.6,
   },
