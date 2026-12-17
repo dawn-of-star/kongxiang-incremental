@@ -26,10 +26,20 @@ export const PAGE_UNLOCK_HINTS = {
  * 更新标签的锁态（每帧调；**幂等**、只改 class/属性，不建节点 ✓）
  * @param {object} state
  */
+// ★ 2026-12：tab 节点查一次就存（原来每帧 7 次 document.querySelector —— 真浏览器 CPU profile 里
+//   原生 querySelector 也在榜上；这些标签节点建好后不会再换，断开/换掉才重查 ✓）
+const _tabEls = new Map();
+function tabEl(key) {
+  let t = _tabEls.get(key);
+  if (t && t.isConnected !== false) return t;
+  t = document.querySelector(`[data-tab="${key}"]`);
+  if (t) _tabEls.set(key, t);
+  return t;
+}
 export function updateTabLocks(state) {
   if (typeof document === "undefined" || !document.getElementById) return;
   for (const key of PAGE_KEYS) {
-    const tab = document.querySelector(`[data-tab="${key}"]`);
+    const tab = tabEl(key);
     if (!tab) continue;
     // ⚠️ `pageUnlocked` 记的是「**曾经**解锁过」⇒ 一旦为真就**永不回头** ✓（与 AD 一致）
     const unlocked = !!pageUnlocked(state, key);

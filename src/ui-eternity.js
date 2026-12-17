@@ -53,14 +53,30 @@ export function renderEternityUpgrades(state) {
  *   而 `renderDe` 那段会因"相变仪本轮未解锁"提前 return ⇒ 放进去就会被跳过 ✗
  *   （与 `renderSpanLayer` 同一个坑，见那边的说明）
  */
+/**
+ * ★ 2026-12：里程碑的 DOM 节点查一次就存下来
+ *   （原来每帧 `document.getElementById` ×16 —— 真浏览器 CPU profile 里 getElementById 是
+ *   页面前几名的自耗时函数 ✓；这些节点由 initUI 的 buildEternityMilestones 一次建好）
+ */
+let _msRows = null;
+function eternityMilestoneRows() {
+  if (_msRows) return _msRows;
+  const rows = [];
+  for (const m of ETERNITY_MILESTONES) {
+    const node = document.getElementById(`ems-${m.id}`);
+    if (!node) continue;
+    rows.push({ m, node, need: document.getElementById(`ems-${m.id}-need`) });
+  }
+  if (rows.length) _msRows = rows;
+  return rows;
+}
+
 export function renderEternityMilestones(state) {
   const box = el["eternity-milestone-list"];
   if (!box) return;
   let doneCount = 0;
   let nextFound = false;
-  for (const m of ETERNITY_MILESTONES) {
-    const node = document.getElementById(`ems-${m.id}`);
-    if (!node) continue;
+  for (const { m, node, need } of eternityMilestoneRows()) {
     const reached = hasEternityMilestone(state, m.id);
     if (reached) doneCount++;
     const isNext = !reached && !nextFound;
@@ -69,7 +85,6 @@ export function renderEternityMilestones(state) {
     node.classList.toggle("next", isNext);
     // `pending` 的条目**即使达成也标成待实装**（避免"拿到了却没效果"的误解）
     node.classList.toggle("pending", m.pending === true);
-    const need = document.getElementById(`ems-${m.id}-need`);
     if (need) {
       if (m.pending) need.textContent = reached ? `已达成 · 待实装` : `第 ${m.need} 次永恒 · 待实装`;
       else if (m.id === "em5" && reached) need.textContent = `已达成 · 当前 ×${fmt(em5IpMult(state), 2)}`;

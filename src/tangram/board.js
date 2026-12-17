@@ -36,6 +36,7 @@ const toBoard = (sx, sy) => [sx / 25, TANGRAM_SIZE - sy / 25];
 const PAD = 240;                       // viewBox 外扩，让 −3..7 的画布也看得见 ✓
 let layerTarget = null;
 let layerPieces = null;
+let layerMissingEl = null;            // ★ 2026-12：缺口层引用（不再每帧 svg.querySelector）
 let targetKeyCache = null;
 let drag = null;                       // { id, grabDx, grabDy, moved }
 let selectedId = null;
@@ -57,8 +58,12 @@ export function setSelectedPiece(id, state) {
 }                 // ★ 2026-10-22：点击选中的板块（再点取消 ✓）
 let stRef = null;                      // 由 paintTangramBoard 每帧更新（绑定发生在构建期，那时没有 state ✓）
 
+let svgRootMemo = null;
 function svgRoot() {
-  return typeof document !== "undefined" ? document.querySelector("#panel-tangram .tangram-svg") : null;
+  if (typeof document === "undefined") return null;
+  if (svgRootMemo && svgRootMemo.isConnected !== false) return svgRootMemo;
+  svgRootMemo = document.querySelector("#panel-tangram .tangram-svg");
+  return svgRootMemo;
 }
 function ensureLayers(svg) {
   if (!svg) return false;
@@ -70,6 +75,7 @@ function ensureLayers(svg) {
   layerPieces.setAttribute("class", "tg-piece-layer");
   // ★ 2026-10-22：缺口层（**画在板块下方** ✓ 否则会盖住玩家的块 ✗）
   const layerMissing = document.createElementNS(SVG_NS, "g");
+  layerMissingEl = layerMissing;
   layerMissing.setAttribute("id", "tg-missing-layer");
   layerMissing.setAttribute("class", "tg-missing-layer");
   svg.appendChild(layerTarget);
@@ -180,7 +186,7 @@ export function paintTangramBoard(state) {
   //   ⚠️ 只在有题目时画 ✓；异常一律吞掉（画图不该让棋盘挂掉 ✗）
   //   ★ 2026-12：缺口层同样按签名跳过重建（`holes` 只取决于题面 key + 摆位签名 ✓）
   try {
-    const layerMissing = svg.querySelector("#tg-missing-layer");
+    const layerMissing = layerMissingEl;
     if (layerMissing) {
       const targetKeyNow = tangramChallengeTarget(state)?.key ?? "";
       const holeKey = placedSig + "|" + targetKeyNow;
@@ -203,13 +209,23 @@ export function paintTangramBoard(state) {
 
   // ③ 三条轴的高亮（dashoffset = 全长 × (1 − cov)）✓ —— 值没变就不写属性 ✓
   const cov = tangramCoverage(state);
-  const dashes = [["tg-cov-vert", cov.vert, 100], ["tg-cov-horz", cov.horz, 100], ["tg-cov-diag", cov.diag, 141.42]];
-  for (const [id, c, len] of dashes) {
-    const el = document.getElementById(id);
+  const dashes = [[cov.vert, 100], [cov.horz, 100], [cov.diag, 141.42]];
+  const dashEls = _boardDashEls();
+  for (let i = 0; i < dashes.length; i++) {
+    const el = dashEls[i];
     if (!el) continue;
+    const [c, len] = dashes[i];
     const v = String(len * (1 - Math.min(1, Math.max(0, c))));
     if (el.dataset.tgDash !== v) { el.dataset.tgDash = v; el.setAttribute("stroke-dashoffset", v); }
   }
+}
+
+/** 三条高亮线的元素引用（查一次；节点被换掉/断开就重查）✓ */
+let _dashElMemo = null;
+function _boardDashEls() {
+  if (_dashElMemo && _dashElMemo.every((e) => e && e.isConnected !== false)) return _dashElMemo;
+  _dashElMemo = ["tg-cov-vert", "tg-cov-horz", "tg-cov-diag"].map((id) => document.getElementById(id));
+  return _dashElMemo;
 }
 
 /** 小三角顶点（与 `tangram.js` 的表示一致）✓ */

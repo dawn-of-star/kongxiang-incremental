@@ -30,7 +30,8 @@ export function renderTangram(state) {
     const totalCleared = cleared.reduce((a, b) => a + Math.max(0, Math.floor(Number(b) || 0)), 0);
     const perTier = 6;
     const d = Math.max(0, Math.min(5, Math.floor(Number(tgt?.d ?? 0))));
-    if (document.getElementById("tangram-chal-badge")) document.getElementById("tangram-chal-badge").textContent = totalCleared + " / 36";
+    const chalBadge = tgDom("tangram-chal-badge");
+    if (chalBadge) chalBadge.textContent = totalCleared + " / 36";
     if (el["tangram-chal-need"]) {
       el["tangram-chal-need"].textContent = tgt
         ? "难度 " + (d + 1) + " ｜ 解法 " + tgt.ways + " 种 ｜ 轮廓边段 " + tgt.boundary
@@ -39,11 +40,13 @@ export function renderTangram(state) {
     if (el["tangram-chal-progress"]) {
       el["tangram-chal-progress"].textContent = "第 " + (d + 1) + " 档 " + Math.min(perTier, Math.floor(Number(cleared[d] ?? 0))) + " / " + perTier;
     }
-    if (document.getElementById("tangram-chal-solved")) {
-      document.getElementById("tangram-chal-solved").textContent = solved ? "✅ 已拼对 —— 点「下一题」" : "未拼对";
+    const chalSolved = tgDom("tangram-chal-solved");
+    if (chalSolved) {
+      chalSolved.textContent = solved ? "✅ 已拼对 —— 点「下一题」" : "未拼对";
     }
-    if (document.getElementById("tg-chal-hint")) {
-      document.getElementById("tg-chal-hint").textContent = solved ? "已拼对，点「下一题」继续 ✓" : "把七块拼成题目形状（可旋转/翻转）";
+    const chalHint = tgDom("tg-chal-hint");
+    if (chalHint) {
+      chalHint.textContent = solved ? "已拼对，点「下一题」继续 ✓" : "把七块拼成题目形状（可旋转/翻转）";
     }
   }
   // ★★★ 2026：真实面板（实现在下面 `renderTangramReal`）✓
@@ -82,6 +85,20 @@ function tgSlots() {
   return tgSlotsMemo;
 }
 
+/**
+ * ★ 2026-12：按 id 取元素并缓存 —— 这些节点建好后就在那儿（不在的话每次重试，不缓存 null）。
+ * 原来每帧 ~15 次 `document.getElementById`（含 `if (getElementById(...)) getElementById(...)` 这种查两遍的）；
+ * 真浏览器 CPU profile：getElementById 是页面自耗时前几名的原生函数 ✓
+ */
+const tgDomMemo = new Map();
+function tgDom(id) {
+  const hit = tgDomMemo.get(id);
+  if (hit && hit.isConnected !== false) return hit;
+  const node = document.getElementById(id);
+  if (node) tgDomMemo.set(id, node);
+  return node;
+}
+
 /** 下一块（按面积从小到大）的步号；全齐 ⇒ -1 ✓ */
 function tgNextStep(st) {
   for (let s = 0; s < 7; s++) {
@@ -107,7 +124,7 @@ function renderTangramReal(st) {
   const pr = step >= 0 ? tangramPricesAt(step) : null;
   const factor = tangramPriceFactor(st);
 
-  if (!document.getElementById("tg-reward-line") && hint?.parentElement) {
+  if (!tgDom("tg-reward-line") && hint?.parentElement) {
     const d = document.createElement("p");
     d.className = "note";
     d.id = "tg-reward-line";
@@ -154,7 +171,7 @@ safePaint("tangram-preview", () => paintChallengePreview(st));
   const rw = tangramRewardEffects(st.tangramCleared);
   // ★ 2026-10-24：奖励表**点亮已生效行**（每帧一次，成本 O(11) ✓）
   try { paintRewardTableActive(st); } catch { /* 表格还没建好也不影响面板 ✓ */ }
-  const rl = document.getElementById("tg-reward-line");   // ⚠️ 不走 el[] 缓存（它在运行时才建）✓
+  const rl = tgDom("tg-reward-line");   // 运行时才建 ⇒ 用 tgDom（查到才缓存）✓
   if (rl) {
     rl.textContent = "挑战奖励：EP 折扣 " + (rw.epDiscount * 100).toFixed(0) + "%"
       + " ｜ 免费引擎 " + sci(rw.freeZpeEngineLevels) + " 级"
@@ -273,11 +290,11 @@ function paintTangramAcquire(st, pc, pr, factor) {
   stRefForAcq = st;
   if (tgAcqBuilt) {
     stRefForAcq = st;
-    const nm = document.getElementById("tg-acq-name");
-    const fill = document.getElementById("tg-acq-fill");
-    const pity = document.getElementById("tg-acq-pity");
-    const btnD = document.getElementById("tg-acq-draw");
-    const btnE = document.getElementById("tg-acq-ex");
+    const nm = tgDom("tg-acq-name");
+    const fill = tgDom("tg-acq-fill");
+    const pity = tgDom("tg-acq-pity");
+    const btnD = tgDom("tg-acq-draw");
+    const btnE = tgDom("tg-acq-ex");
     if (nm) nm.textContent = pc ? "｜" + pc.name : "｜七块已集齐";
     const fails = pc ? Math.max(0, Math.floor(Number(st.tangramPity?.[pc.id] ?? 0))) : 0;
     if (fill) fill.style.width = pc && pr ? Math.min(100, (fails / pr.pity) * 100) + "%" : "0%";
@@ -405,10 +422,10 @@ let tgPrevKey = null;
 let tgPrevBound = false;
 function paintChallengePreview(st, force = false) {
   if (typeof document === "undefined" || typeof document.createElementNS !== "function") return;
-  const svg = document.getElementById("tangram-chal-preview");
+  const svg = tgDom("tangram-chal-preview");
   if (!svg) return;
   // 默认只在**可见**时画（隐藏时零成本 ✓）
-  const wrap = document.getElementById("tangram-chal-preview-wrap");
+  const wrap = tgDom("tangram-chal-preview-wrap");
   if (!force && wrap && wrap.hidden) return;
   const tgt = tangramChallengeTarget(st);
   if (!tgt) return;
