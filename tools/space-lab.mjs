@@ -350,6 +350,29 @@ console.log("=".repeat(96));
 }
 
 {
+  // 稀缺预算：旧实现 1×1s 会先把 du1 买到买不起，60 帧则六条交替；结果不同。
+  const mk = () => {
+    const s = newState();
+    s.eternityPoints = D("1e1200");
+    s.space.upgrades.du7 = true;
+    s.space.se = D("1e8");
+    s.autoToggles.autoSpaceDu = true;
+    return s;
+  };
+  const one = mk();
+  const n1 = autoBuySpaceDu(one, 1);
+  const many = mk();
+  let n2 = 0;
+  for (let i = 0; i < 60; i++) n2 += autoBuySpaceDu(many, 1 / 60);
+  const ids = ["du1", "du2", "du3", "du4", "du5", "du6"];
+  const sameLevels = ids.every((id) => spaceLevel(one, id) === spaceLevel(many, id));
+  const rel = one.space.se.sub(many.space.se).abs().div(one.space.se);
+  ck("du7 稀缺 SE：1×1s 与 60×1/60s 买到完全相同的等级与近乎相同的余额",
+    n1 === n2 && n1 === 205 && sameLevels && rel.lt(1e-12),
+    `等级 ${ids.map((id) => spaceLevel(one, id)).join("/")}｜1s=${n1} 级｜60帧=${n2} 级｜SE相对差=${rel.toString()}`);
+}
+
+{
   const s = newState();
   s.space.upgrades = { du1: 1, du4: 1e8, du5: 1, du6: 1, du9: true };
   s.quantum = D(100);

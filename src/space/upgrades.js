@@ -14,8 +14,11 @@ import { spaceLevel, spaceUnlocked } from "./core.js";
 import { SPACE_DU_AUTO, SPACE_UPGRADES, spaceUpgradeById } from "./config.js";
 
 const D = (x) => new Decimal(x ?? 0);
-/** du 自动购买的运行时余量：只活在当前 state 对象上，不进存档、不污染 state 键空间。 */
-const autoDuCarry = new WeakMap();
+/**
+ * du 自动购买的运行时状态（只活在当前 state 对象上，不进存档）：
+ * `time` = 尚未结算的游戏秒（< stepSeconds 的零头），`carry[id]` = 每条 du 的小数级预算。
+ */
+const autoDuRuntime = new WeakMap();
 
 /** 可自动购买的可重复 du（du8/10 暂缓，不参与）。 */
 const AUTO_DU_CONFIGS = SPACE_UPGRADES.filter(
@@ -90,8 +93,11 @@ export function buySpaceUpgrade(state, id) {
  * du7 解锁后的自动购买：只买可重复 du（du1~du6），按 `buyPerSecond × dt`
  * 给每条预算，带小数进位；与帧率无关。开关在梦想（自动化）页。
  *
- * 每次预算内用等比价格闭式 + 二分一次买入最多可负担的级数（结果等价于逐级买，
- * 但离线大 dt 不再执行上万次 Decimal.pow）。余量用 WeakMap 存在运行时，不进存档。
+ * 与帧率无关的关键：把 dt 累积到固定 `stepSeconds` 才结算。否则 1×1s 会先集中
+ * 把 SE 花在 du1，60×(1/60)s 则六条交替花，缺 SE 时买到不同等级（旧实现的问题）。
+ * 每个固定步内用等比价格闭式 + 二分一次买入最多可负担级数；若整段预算连全部
+ * 供应量都买得起，则一次批量成交（与逐步结果等价，但离线大 dt 不再逐项 Decimal.pow）。
+ * 余量与未满一步的时间都放在 WeakMap 运行时，不进存档。
  */
 export function autoBuySpaceDu(state, dt) {
   if (state?.autoToggles?.autoSpaceDu !== true) return 0;
@@ -101,72 +107,125 @@ export function autoBuySpaceDu(state, dt) {
   if (!(d > 0)) return 0;
   const sp = state.space;
   if (!sp) return 0;
-  let carry = autoDuCarry.get(state);
-  if (!carry) {
-    carry = Object.create(null);
-    autoDuCarry.set(state, carry);
+  let rt = autoDuRuntime.get(state);
+  if (!rt) {
+    rt = { time: 0, carry: Object.create(null) };
+    autoDuRuntime.set(state, rt);
   }
-  let bought = 0;
+  const step = Number(SPACE_DU_AUTO.stepSeconds) > 0 ? Number(SPACE_DU_AUTO.stepSeconds) : 0.1;
+  const maxBurst = Number(SPACE_DU_AUTO.maxBurstSeconds) >= 0 ? Number(SPACE_DU_AUTO.maxBurstSeconds) : 100;
+  rt.time = Math.min(maxBurst, rt.time + d);
+  // 0.001 加一百次可能只差 1e-17 到 0.1；容差避免永久吞掉最后一步。
+  const steps = Math.floor((rt.time + 1e-9) / step);
+  if (!(steps > 0)) return 0;
+  const carry = rt.carry;
+  const rate = SPACE_DU_AUTO.buyPerSecond;
+
+  // ── 快路径：整段（steps 个固定步）的全部供应量当前余额都买得起 ──
+  // 总额 <= 起始余额 ⇒ 逐步买也永远买得起；交换乘法顺序不改变结果。
+  let canBuyAll = true;
+  let totalCost = D(0);
+  const offers = [];
   for (const cfg of AUTO_DU_CONFIGS) {
     const prev = Number(carry[cfg.id]);
-    let budget = (Number.isFinite(prev) ? prev : 0) + SPACE_DU_AUTO.buyPerSecond * d;
-    budget = Math.min(budget, 1e4);          // 安全阀：离线大 dt 也只买 1e4/条
-    // 0.1 加十次可能是 0.9999999999999999；向下取整会吞掉一整级。允许 1e-9 级容差，
-    // 求得差额若为负就归零（不免费预支预算）。
+    const budget = (Number.isFinite(prev) ? prev : 0) + rate * step * steps;
     const wanted = Math.floor(budget + 1e-9);
-    if (!(wanted > 0)) {
-      carry[cfg.id] = budget;
-      continue;
-    }
-
     const level = spaceLevel(state, cfg.id);
-    const maxBySafeInt = Number.MAX_SAFE_INTEGER - level;
-    const limit = Math.min(wanted, Math.max(0, maxBySafeInt));
-    if (!(limit > 0)) {
-      carry[cfg.id] = 0;
-      continue;
+    if (wanted > Number.MAX_SAFE_INTEGER - level) {
+      canBuyAll = false;
+      break;
     }
-
-    // 常见的小 dt（每帧 1~2 级）走直购，避免为 1 级付出二分 + 多次 Decimal.pow。
-    if (wanted <= 8) {
-      let n = 0;
-      while (n < wanted) {
-        const level = spaceLevel(state, cfg.id);
-        const key = cfg.currency === "se" ? "se" : "st";
-        const balance = D(sp[key]);
-        const cost = baseCostOf(cfg, level);
-        if (!Number.isSafeInteger(level + 1) || balance.lt(cost)) break;
-        sp[key] = balance.sub(cost);
-        sp.upgrades ??= {};
-        sp.upgrades[cfg.id] = level + 1;
-        n++;
-        bought++;
-      }
-      carry[cfg.id] = n < wanted ? 0 : Math.max(0, budget - wanted);
-      continue;
-    }
-
-    const balance = D(sp[cfg.currency === "se" ? "se" : "st"]);
-    let lo = 0;
-    let hi = limit;
-    // 总价随级数单调递增 ⇒ 二分最大可负担级数。
-    while (lo < hi) {
-      const mid = Math.ceil((lo + hi) / 2);
-      if (batchCost(cfg, level, mid).lte(balance)) lo = mid;
-      else hi = mid - 1;
-    }
-    if (lo > 0) {
-      const total = batchCost(cfg, level, lo);
-      const key = cfg.currency === "se" ? "se" : "st";
-      sp[key] = balance.sub(total);
+    totalCost = totalCost.add(batchCost(cfg, level, wanted));
+    offers.push({ cfg, level, budget, wanted });
+  }
+  const se = D(sp.se);
+  if (canBuyAll && totalCost.lte(se)) {
+    let boughtAll = 0;
+    for (const o of offers) {
+      carry[o.cfg.id] = Math.max(0, o.budget - o.wanted);
+      if (o.wanted <= 0) continue;
       sp.upgrades ??= {};
-      sp.upgrades[cfg.id] = level + lo;
-      bought += lo;
+      sp.upgrades[o.cfg.id] = o.level + o.wanted;
+      boughtAll += o.wanted;
     }
-    // 买不起下一级（或已到安全整数上限）⇒ 余量清零；预算用完 ⇒ 保留小数进位。
-    carry[cfg.id] = lo < limit || lo < wanted ? 0 : Math.max(0, budget - wanted);
+    sp.se = se.sub(totalCost);
+    rt.time = Math.max(0, rt.time - step * steps);
+    return boughtAll;
+  }
+
+  // ── 慢路径（SE 紧张）：按固定步逐个结算，每一步六条都轮流获得各自的预算 ──
+  let bought = 0;
+  for (let i = 0; i < steps; i++) {
+    rt.time = Math.max(0, rt.time - step);
+    let stepBought = 0;
+    let attempted = false;
+    for (const cfg of AUTO_DU_CONFIGS) {
+      const prev = Number(carry[cfg.id]);
+      const budget = (Number.isFinite(prev) ? prev : 0) + rate * step;
+      const wanted = Math.floor(budget + 1e-9);
+      if (!(wanted > 0)) {
+        carry[cfg.id] = budget;
+        continue;
+      }
+      attempted = true;
+      const r = spendAutoBudget(state, cfg, budget, wanted);
+      carry[cfg.id] = r.carry;
+      stepBought += r.bought;
+    }
+    bought += stepBought;
+    // 这一整步一次也买不起 ⇒ 余额在本调用内不会恢复，剩余时间不再空转。
+    if (attempted && stepBought === 0) {
+      rt.time = 0;
+      break;
+    }
   }
   return bought;
+}
+
+/**
+ * 在一条 du 的一个固定步预算内，买尽可能多的级数。
+ * @returns {{bought:number, carry:number}}
+ */
+function spendAutoBudget(state, cfg, budget, wanted) {
+  const sp = state.space;
+  const key = cfg.currency === "se" ? "se" : "st";
+  const level = spaceLevel(state, cfg.id);
+  const maxBySafeInt = Number.MAX_SAFE_INTEGER - level;
+  const limit = Math.min(wanted, Math.max(0, maxBySafeInt));
+  if (!(limit > 0)) return { bought: 0, carry: 0 };
+
+  // 很小的预算（每步 1~8 级）走直购，避免为 1 级付出二分 + 多次 Decimal.pow。
+  if (wanted <= 8) {
+    let n = 0;
+    while (n < limit) {
+      const lv = spaceLevel(state, cfg.id);
+      const balance = D(sp[key]);
+      const cost = baseCostOf(cfg, lv);
+      if (!Number.isSafeInteger(lv + 1) || balance.lt(cost)) break;
+      sp[key] = balance.sub(cost);
+      sp.upgrades ??= {};
+      sp.upgrades[cfg.id] = lv + 1;
+      n++;
+    }
+    return { bought: n, carry: n < wanted ? 0 : Math.max(0, budget - wanted) };
+  }
+
+  const balance = D(sp[key]);
+  let lo = 0;
+  let hi = limit;
+  // 总价随级数单调递增 ⇒ 二分最大可负担级数。
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (batchCost(cfg, level, mid).lte(balance)) lo = mid;
+    else hi = mid - 1;
+  }
+  if (lo > 0) {
+    sp[key] = balance.sub(batchCost(cfg, level, lo));
+    sp.upgrades ??= {};
+    sp.upgrades[cfg.id] = level + lo;
+  }
+  // 买不起下一级（或已到安全整数上限）⇒ 余量清零；预算用完 ⇒ 保留小数进位。
+  return { bought: lo, carry: lo < wanted ? 0 : Math.max(0, budget - wanted) };
 }
 
 /** 从 `level` 起连续买 `count` 级的总价（Decimal，等比数列闭式）。 */

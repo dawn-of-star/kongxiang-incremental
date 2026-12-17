@@ -27,8 +27,10 @@ export const SPACE_DESIGN = {
 /**
  * du7 解锁后的自动购买速率（**按游戏秒计，与帧率无关**）。
  * 每条可重复 du 各自有预算；带小数进位。
+ * 内部按固定 `stepSeconds` 结算，避免「一口气买」与「逐帧买」在缺 SE 时分配不同；
+ * `maxBurstSeconds` 是单次调用的离线安全阀（100 秒 × 100 级/秒 = 旧 1e4 级上限）。
  */
-export const SPACE_DU_AUTO = { buyPerSecond: 100 };
+export const SPACE_DU_AUTO = { buyPerSecond: 100, stepSeconds: 0.1, maxBurstSeconds: 100 };
 
 /** du4 / du6 的软上限起点（级）；超过后仍可购买，等效等级按核心公式收敛。 */
 export const SPACE_SOFT_CAPS = Object.freeze({ du4: 1e6, du6: 1e8 });
