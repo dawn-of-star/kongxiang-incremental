@@ -16,6 +16,8 @@ import Decimal from "../../dist/break_eternity.esm.js";
 import { SPACE_DESIGN, SPACE_DU11_CURVE, SPACE_SOFT_CAPS } from "./config.js";
 
 const D = (x) => new Decimal(x ?? 0);
+/** 每个 state 的挑战 SE 目标缓存：IP 峰值不变时不重复做 log10/pow/floor。 */
+const seTargetCache = new WeakMap();
 export const SPACE_UNLOCK_EP = new Decimal(SPACE_DESIGN.unlockEp);
 export const SPACE_SE_DIVISOR = SPACE_DESIGN.seDivisor;
 export const SPACE_SE_OFFSET = SPACE_DESIGN.seOffset;
@@ -84,7 +86,13 @@ export function spaceTick(state, dt, globalMult) {
 
   if (sp.challenge === true) {
     if (ip.gt(sp.ipPeak)) sp.ipPeak = ip;
-    const target = spaceSeFromIp(sp.ipPeak);
+    const cached = seTargetCache.get(sp);
+    let target;
+    if (cached && cached.peak.eq(sp.ipPeak)) target = cached.target;
+    else {
+      target = spaceSeFromIp(sp.ipPeak);
+      seTargetCache.set(sp, { peak: D(sp.ipPeak), target });
+    }
     const base = D(sp.challengeSeBase);
     const already = D(sp.challengeSe);
     const delta = target.sub(base).sub(already);
