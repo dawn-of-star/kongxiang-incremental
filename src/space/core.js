@@ -13,11 +13,12 @@
  * ⚠️ 所有“最终收益”必须走唯一包装 `spaceApplyFinalGain()`；不要在公式各处手写 sqrt。
  */
 import Decimal from "../../dist/break_eternity.esm.js";
+import { SPACE_DESIGN } from "./config.js";
 
 const D = (x) => new Decimal(x ?? 0);
-export const SPACE_UNLOCK_EP = new Decimal("1e1200");
-export const SPACE_SE_DIVISOR = 40;
-export const SPACE_SE_OFFSET = -7;
+export const SPACE_UNLOCK_EP = new Decimal(SPACE_DESIGN.unlockEp);
+export const SPACE_SE_DIVISOR = SPACE_DESIGN.seDivisor;
+export const SPACE_SE_OFFSET = SPACE_DESIGN.seOffset;
 
 /** 是否已解锁空间膨胀：EP 达标，或曾经达标（挑战重置会清 EP，但页面永久解锁）。 */
 export function spaceUnlocked(state) {
@@ -26,14 +27,17 @@ export function spaceUnlocked(state) {
 
 /** 挑战内最终收益系数；退出后 1。 */
 export function spaceChallengePower(state) {
-  return state?.space?.challenge === true ? 0.5 : 1;
+  return state?.space?.challenge === true ? SPACE_DESIGN.challengePower : 1;
 }
 
 /** 唯一最终收益包装：IP / ST 等最终产出都在写回 state 前过这里。 */
 export function spaceApplyFinalGain(state, value) {
   const v = D(value);
   const p = spaceChallengePower(state);
-  return p === 1 ? v : v.mul(p);
+  if (p === 1 || !v.gt(0)) return v;
+  // ★ 设计原文是「所有最终收益 ^0.5」，不是把收益乘 0.5。
+  //   这里必须是指数运算：log10(v) 在挑战内折半，退出后恢复。
+  return Decimal.pow(v, p);
 }
 
 /** SE 公式：floor(10^(log10(IP_peak)/40 − 7))；低于 1 时为 0。 */
@@ -51,7 +55,9 @@ export function spaceStRate(state, globalMult) {
   const gm = D(globalMult);
   const logGm = gm.gt(10) ? gm.log10() : D(1);
   const logSe = se.gt(0) ? se.add(1).log10() : D(0);
-  return logGm.mul(logSe).mul(0.01).mul(spaceChallengePower(state));
+  const base = logGm.mul(logSe).mul(SPACE_DESIGN.stRate);
+  // ST 产量也是最终收益：挑战内整体 ^0.5（不是 ×0.5）。
+  return spaceApplyFinalGain(state, base);
 }
 
 /**
@@ -131,7 +137,8 @@ export function toggleSpaceChallenge(state) {
 export function spaceLevel(state, id) {
   const raw = state?.space?.upgrades?.[id];
   if (raw === true) return 1;
-  return Math.max(0, Math.floor(Number(raw ?? 0) || 0));
+  const n = Number(raw ?? 0);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
 /** du1~du3 的 ×10^(n^1.5)。 */
@@ -150,9 +157,11 @@ export function spaceDuMult(state, id) {
  * 到 100C 时超出部分的平均每级效率 = 50%。
  */
 export function spaceSoftLevel(level, cap) {
-  const n = Math.max(0, Number(level) || 0);
-  if (n <= cap) return n;
-  return cap + (n - cap) / (1 + 0.5 * Math.log10(n / cap));
+  const n = Number(level);
+  const c = Number(cap);
+  if (!Number.isFinite(n) || !(n > 0)) return 0;
+  if (!Number.isFinite(c) || !(c > 0) || n <= c) return n;
+  return c + (n - c) / (1 + 0.5 * Math.log10(n / c));
 }
 
 /** du4：免费 ZPE 引擎等级（+10·n_eff）。 */
@@ -193,7 +202,9 @@ export function spaceDu11Floor(state) {
   if (spaceLevel(state, "du11") <= 0) return 0;
   const C = D(1e5);
   const st = D(state?.space?.st);
-  const x = Decimal.max(D(0), st.sub(C));
+  if (st.lte(C)) return 0.3;
+  if (!st.isFinite()) return 0.95;
+  const x = st.sub(C);
   return Math.min(0.95, 0.3 + 0.7 * x.div(x.add(C)).toNumber());
 }
 

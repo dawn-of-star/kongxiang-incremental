@@ -7,6 +7,7 @@
  */
 import Decimal from "../../dist/break_eternity.esm.js";
 import { NEKO_BONUS_DOUBLE } from "./neko.js";
+import { spaceApplyFinalGain } from "../space/core.js";
 
 export const ETERNITY = {
   /**
@@ -691,5 +692,7 @@ export function eternityPointGain(infinityPoints) {
  * ⇒ 现在两边都必须调本函数 ✓（`tools/consistency.mjs` 有守卫 ✓）
  */
 export function eternityGain(state) {
-  return eternityPointGain(state?.infinityPoints ?? 0).mul(epMultFactor(state));
+  const raw = eternityPointGain(state?.infinityPoints ?? 0).mul(epMultFactor(state));
+  // ★ 空间挑战的最终收益 ^0.5 同样覆盖永恒点收益；UI 与 doEternity 共用这里。
+  return spaceApplyFinalGain(state, raw);
 }

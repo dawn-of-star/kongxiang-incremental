@@ -2,7 +2,8 @@
 /**
  * tools/space-lab.mjs —— 空间膨胀核心（SE / ST / 挑战 / du）的定点断言
  *
- * du7 仍是“效果口径待接”，不在这里假装有；du8/du10 按设计暂缓。
+ * du7 自动化已接；du8/du10 按设计暂缓。挑战惩罚的口径是 **^0.5**（指数），
+ * 不是 ×0.5；所有最终收益都必须经过 spaceApplyFinalGain。
  */
 import Decimal from "../dist/break_eternity.esm.js";
 import { newState, serialize, deserialize } from "../src/state.js";
@@ -11,10 +12,12 @@ import { darkMatterAdditiveTerm, deGrowthRate } from "../src/config.js";
 import { startSpaceChallenge } from "../src/engine.js";
 import { autoBuySpaceDu, buySpaceUpgrade, spaceUpgradeCost } from "../src/space/upgrades.js";
 import {
-  SPACE_UNLOCK_EP, spaceSeFromIp, spaceStRate, spaceChallengePower,
+  SPACE_UNLOCK_EP, spaceSeFromIp, spaceStRate, spaceChallengePower, spaceApplyFinalGain,
   enterSpaceChallenge, exitSpaceChallenge, spaceTick, spaceLevel,
   spaceDuMult, spaceDu4EngineLevels, spaceDu5Mult, spaceDu6Mult, spaceDu9Mult, spaceDu11Floor,
 } from "../src/space/core.js";
+import { eternityGain } from "../src/config.js";
+import { tangramPassiveIpGain } from "../src/tangram/passive.js";
 
 const D = (x) => new Decimal(x);
 let fails = 0;
@@ -43,8 +46,23 @@ console.log("=".repeat(96));
   const normal = spaceStRate(s, D(10));
   const challenged = (() => { s.space.challenge = true; const r = spaceStRate(s, D(10)); s.space.challenge = false; return r; })();
   const want = D(0.01).mul(D(1000).log10());   // 0.03
-  ck("ST 基础公式 / 挑战 ^0.5", normal.eq(want) && challenged.eq(want.mul(0.5)),
-    `SE=999,gm=10 ⇒ ${normal.toString()}｜挑战内 ${challenged.toString()}（应 ${want.toString()} / 一半）`);
+  const wantChallenged = want.pow(0.5);
+  ck("ST 基础公式 / 挑战 ^0.5（指数，不是 ×0.5）",
+    normal.eq(want) && challenged.sub(wantChallenged).abs().lt(1e-15),
+    `SE=999,gm=10 ⇒ ${normal.toString()}｜挑战内 ${challenged.toString()}（应 ${wantChallenged.toString()}）`);
+}
+
+{
+  const s = newState();
+  const base = D("1e1000");
+  const off = spaceApplyFinalGain(s, base);
+  s.space.challenge = true;
+  const on = spaceApplyFinalGain(s, base);
+  const zero = spaceApplyFinalGain(s, D(0));
+  const wantOn = D("1e500");
+  ck("最终收益唯一包装：1e1000 ^0.5 = 1e500，0 仍为 0",
+    off.eq(base) && on.sub(wantOn).abs().div(wantOn).lt(1e-12) && zero.eq(0),
+    `挑战外 ${off.toString()}｜挑战内 ${on.toString()}｜0⇒${zero.toString()}`);
 }
 
 {
@@ -82,16 +100,50 @@ console.log("=".repeat(96));
   const mk = (challenge) => {
     const s = newState();
     s.brokenInfinity = true;
-    s.resources.matter = D("1e308");
+    s.resources.matter = D("1e2000");
     s.space.challenge = challenge;
     return s;
   };
   const a = bigCrunchGain(mk(false));
   const b = bigCrunchGain(mk(true));
-  ck("最终 IP 收益：挑战内严格 ^0.5", a.gt(0) && b.div(a).sub(0.5).abs().lt(1e-12),
-    `全额=${a.toString()}｜挑战=${b.toString()}｜比值=${b.div(a).toString()}`);
+  const wantB = a.pow(0.5);
+  ck("最终 IP 收益（大坍缩）：挑战内严格 ^0.5",
+    a.gt(1) && b.gt(1) && b.sub(wantB).abs().div(wantB).lt(1e-12),
+    `全额=${a.toString()}｜挑战=${b.toString()}｜应=${wantB.toString()}`);
   ck("挑战系数 / 解锁常量", spaceChallengePower({ space: { challenge: true } }) === 0.5
     && SPACE_UNLOCK_EP.eq(D("1e1200")), `系数 0.5｜解锁 ${SPACE_UNLOCK_EP.toString()}`);
+}
+
+{
+  const mk = (challenge) => {
+    const s = newState();
+    s.infinityPoints = D("1e2000");
+    s.eternityCount = D(3);
+    s.epMultLevel = 2;
+    s.space.challenge = challenge;
+    return s;
+  };
+  const a = eternityGain(mk(false));
+  const b = eternityGain(mk(true));
+  const want = a.pow(0.5);
+  ck("最终 EP 收益：挑战内同样 ^0.5（UI/实发同源）",
+    a.gt(1) && b.sub(want).abs().div(want).lt(1e-12),
+    `全额=${a.toString()}｜挑战=${b.toString()}｜应=${want.toString()}`);
+}
+
+{
+  const mk = (challenge) => ({
+    brokenInfinity: true,
+    maxIpThisEternity: D("1e1000"),
+    tangramCleared: [6, 6, 6, 6, 0, 0],
+    space: { challenge },
+  });
+  const a = tangramPassiveIpGain(mk(false), 1000, () => D(0));
+  const b = tangramPassiveIpGain(mk(true), 1000, () => D(0));
+  const want = a.pow(0.5);
+  ck("最终 IP 收益（巧板被动）：挑战内严格 ^0.5",
+    a.gt(0) && b.sub(want).abs().div(want).lt(1e-12),
+    `全额=${String(a).slice(0, 20)}｜挑战=${String(b).slice(0, 20)}｜应=${String(want).slice(0, 20)}`);
 }
 
 {
@@ -178,6 +230,18 @@ console.log("=".repeat(96));
   s.space.upgrades.du11 = true;
   ck("du11 floor 随 ST 0.3→0.65", Math.abs(spaceDu11Floor(s) - 0.65) < 1e-9,
     `ST=2e5 ⇒ floor=${spaceDu11Floor(s)}`);
+  s.space.st = D(1e6);
+  ck("du11 floor 10C ⇒ 0.93（未封顶 0.95）", Math.abs(spaceDu11Floor(s) - 0.93) < 1e-9,
+    `ST=1e6 ⇒ floor=${spaceDu11Floor(s)}`);
+  s.space.st = D("1e309");
+  ck("du11 超大 ST 封顶 0.95", Math.abs(spaceDu11Floor(s) - 0.95) < 1e-12,
+    `ST=1e309 ⇒ floor=${spaceDu11Floor(s)}`);
+  s.space.st = D(0);
+  ck("du11 ST<C 保留下限 0.3", Math.abs(spaceDu11Floor(s) - 0.3) < 1e-12,
+    `ST=0 ⇒ floor=${spaceDu11Floor(s)}`);
+  s.space.upgrades.du11 = false;
+  ck("du11 未购买不改变下限", spaceDu11Floor(s) === 0,
+    `未购买 ⇒ floor=${spaceDu11Floor(s)}`);
 }
 
 {

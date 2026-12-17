@@ -6,7 +6,7 @@
  */
 import { COLLAPSE, DE_MILESTONES, ZPE_MILESTONES, crunchThreshold, em5IpMult, engineBonusMult, infinityPointGain, ipDoubleMult, quantumToIPGain } from "../config.js";
 import { hasV9, hasZpe } from "../state.js";
-import { spaceChallengePower } from "../space/core.js";
+import { spaceApplyFinalGain } from "../space/core.js";
 
 export function collapseUnlocked(state) {
   return state.peakMatter.gte(COLLAPSE.unlockMatter);
@@ -31,11 +31,12 @@ export function bigCrunchGain(state) {
   //   放在**最外层**：它是"最终乘区"语义，乘在所有 IP 来源之后（与 ① 同一位置）✓
   // ★★★ 2025（用户裁定）：**量子 → IP 的加成也吃引擎倍率**（5 条量子加成之一）
   //   `engineBonusMult = costGrowth^引擎等级` ⇒ 买一级 ⇒ 价格 ×1.87、这条 ×1.87 ⇒ 同速 ✓
-  return infinityPointGain(state.resources.matter, state.brokenInfinity, state)
+  const raw = infinityPointGain(state.resources.matter, state.brokenInfinity, state)
     .mul(ipMult)
     .add(quantumToIPGain(state).mul(engineBonusMult(state)))
-    .mul(em5IpMult(state))
-    .mul(spaceChallengePower(state));
+    .mul(em5IpMult(state));
+  // ★ 唯一最终收益包装：挑战内整个 IP 收益开平方（不是只乘 0.5）。
+  return spaceApplyFinalGain(state, raw);
 }
 
 // ══════════════════════════════════════════════════════════
@@ -119,4 +120,3 @@ export function isAutoAcquire(state, kind) {
 // ══════════════════════════════════════════════════════════
 
 /** 返回本次新达成的 ZPE 里程碑 id 列表 */
-

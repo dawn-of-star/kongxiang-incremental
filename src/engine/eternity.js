@@ -121,6 +121,8 @@ export function doEternity(state, opts = {}) {
 
   // ── ∞ 层归零 ──
   state.infinityPoints = D(0);
+  // 本永恒 IP 峰值随新永恒归零；否则空间挑战重置后，七巧板被动 IP 仍按上一世峰值产出。
+  state.maxIpThisEternity = D(0);
   state.ipDoubleLevel = D(0);
   state.ipToZpeBought = false;
   state.ipToTransmuterBought = false;
@@ -203,13 +205,13 @@ export function doEternity(state, opts = {}) {
   //   ⇒ 在**所有重置做完之后**写回快照（快照在函数开头、重置之前拍的）✓
   //   ⚠️ 位置要求：必须在 `resetForCollapse` / `peakMatter` 归零 / 虚空清零**之后** ✓
   const keptByDream = applyEternityKeeps(state, eternityKeepSnapshot);
-  if (keptByDream.length) pushLog(state, `💭 梦想升级：永恒后保留 ${keptByDream.join("、")}`);
+  if (logging && keptByDream.length) pushLog(state, `💭 梦想升级：永恒后保留 ${keptByDream.join("、")}`);
 
   // ★★ 2025 em1：**在各层都清空之后**，按里程碑把"保留的 ∞ 升级"补回来。
   //   ⚠️ 必须放在 `resetForCollapse` **之后** —— 它内部会读 `startBought` 抬高开局物质
   //      （`infinityStartLog10`）。若先补回，这一轮会白送一次 1e150 级起点 ✗
   const retained = hasEternityMilestone(state, "em1") ? applyEternityRetention(state) : [];
-  if (retained.length) {
+  if (logging && retained.length) {
     pushLog(state, `⏳ em1：保留 ${retained.length} 个非重复 ∞ 升级（${retained.map((id) => INFINITY_UPGRADES[id]?.name ?? id).join("、")}）`);
   }
 
