@@ -423,7 +423,9 @@ export function tickBody(state, dt) {
   // ★ 2026-10-25：空间膨胀 SE/ST（挑战内最终收益经唯一包装）
   //   未解锁直接跳过；SE=0 时 ST 必为 0，不必先付一次 globalMultiplier 的完整计算。
   if (spaceUnlocked(state)) {
-    const gm = D(state.space?.se).gt(0) ? globalMultiplier(state) : 0;
+    //   挑战内 SE 可能在同一 tick 由 IP 峰值新结算出来，故挑战中即使当前 SE=0 也要算真实 gm。
+    const needGm = D(state.space?.se).gt(0) || state.space?.challenge === true;
+    const gm = needGm ? globalMultiplier(state) : 0;
     spaceTick(state, dt, gm);
   }
   // du7 解锁后：梦想页开关控制 du1~du6 自动购买；用新到账的 SE

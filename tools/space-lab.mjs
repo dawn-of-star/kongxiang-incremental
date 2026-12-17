@@ -7,7 +7,7 @@
  */
 import Decimal from "../dist/break_eternity.esm.js";
 import { newState, serialize, deserialize } from "../src/state.js";
-import { bigCrunchGain, conversion, darkEnergyMultiplier, darkEnergyRate, overloadFactor, zpeBaseMultiplier } from "../src/formulas.js";
+import { bigCrunchGain, conversion, darkEnergyMultiplier, darkEnergyRate, globalMultiplier, overloadFactor, zpeBaseMultiplier } from "../src/formulas.js";
 import {
   darkMatterAdditiveTerm, deGrowthRate, effectiveEngineLevel, eternityGain,
   quantumPerPair, zpeEngineCountFreqUnlocked,
@@ -446,6 +446,23 @@ console.log("=".repeat(96));
   s.space.upgrades.du11 = false;
   ck("du11 未购买不改变下限", spaceDu11Floor(s) === 0,
     `未购买 ⇒ floor=${spaceDu11Floor(s)}`);
+}
+
+{
+  const s = newState();
+  s.pageUnlocked.space = true;
+  s.space.challenge = true;
+  s.space.se = D(0);
+  s.space.ipPeak = D(0);
+  s.infinityPoints = D("1e1000");
+  s.dreamPoints = D("1e12");                     // 让 globalMultiplier 的 log10 明显 > 1
+  tick(s, 1);
+  const gm = globalMultiplier(s);
+  const rate = spaceStRate(s, gm);
+  ck("挑战首 tick：SE 从 0 新结算后，ST 仍用真实 globalMult 而非占位 0",
+    s.space.se.gt(0) && s.space.st.gt(0) && gm.gt(10)
+      && s.space.st.sub(rate).abs().div(rate).lt(1e-12),
+    `SE=${String(s.space.se).slice(0, 14)}｜ST=${String(s.space.st).slice(0, 14)}｜期望速率=${String(rate).slice(0, 14)}`);
 }
 
 {
