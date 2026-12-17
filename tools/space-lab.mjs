@@ -357,6 +357,21 @@ console.log("=".repeat(96));
 
 {
   const s = newState();
+  s.space.upgrades = { du4: 1e6, du6: 1e8 };
+  const atCap = { d4: spaceDu4EngineLevels(s), d6: spaceDu6Mult(s).toNumber() };
+  s.space.upgrades.du4 = 1e8;
+  s.space.upgrades.du6 = 1e10;
+  const over = { d4: spaceDu4EngineLevels(s), d6: spaceDu6Mult(s).toNumber() };
+  ck("du4/du6 软上限：1e6/1e8 前原值、之后仍增长；100C 等效平均效率 50%",
+    atCap.d4 === 1e7 && Math.abs(atCap.d6 - 5001) < 1e-9
+      && Math.abs(over.d4 - 5.05e8) < 1 && over.d6 > atCap.d6
+      && Math.abs(over.d6 - (1 + 0.5 * Math.sqrt(5.05e9))) < 1e-6
+      && [atCap.d4, atCap.d6, over.d4, over.d6].every(Number.isFinite),
+    `C⇒du4=${atCap.d4.toExponential(3)}/du6=${atCap.d6.toFixed(2)}｜100C⇒du4=${over.d4.toExponential(3)}/du6=${over.d6.toFixed(2)}`);
+}
+
+{
+  const s = newState();
   s.brokenInfinity = true;
   s.space.st = D("1e5");
   const raw = overloadFactor(s, D("1e100000"));

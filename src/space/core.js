@@ -5,7 +5,7 @@
  *   · EP ≥ 1e1200 解锁，之后随时能进；
  *   · **进入时自动执行一次永恒重置**（保留七巧板 / 暗物质；不发 EP、不涨永恒次数）；
  *     初始已有挑战会被永恒打断，重复进入就重复这套重置；
- *   · 挑战内：最终 IP 收益 ^0.5（由 `spaceChallengePower` 乘在唯一入口）；
+ *   · 挑战内：最终收益（IP / EP / ST / 被动 IP）^0.5，统一走 `spaceApplyFinalGain()`；
  *   · SE：挑战内按 IP 峰值增量结算（进入时记基线，避免“进出刷 SE”）；
  *   · ST：基础公式按游戏秒生产，挑战内也吃 ^0.5；
  *   · 退出挑战后 IP 收益恢复全额，已结算 SE 不退。
@@ -13,7 +13,7 @@
  * ⚠️ 所有“最终收益”必须走唯一包装 `spaceApplyFinalGain()`；不要在公式各处手写 sqrt。
  */
 import Decimal from "../../dist/break_eternity.esm.js";
-import { SPACE_DESIGN } from "./config.js";
+import { SPACE_DESIGN, SPACE_DU11_CURVE, SPACE_SOFT_CAPS } from "./config.js";
 
 const D = (x) => new Decimal(x ?? 0);
 export const SPACE_UNLOCK_EP = new Decimal(SPACE_DESIGN.unlockEp);
@@ -30,7 +30,11 @@ export function spaceChallengePower(state) {
   return state?.space?.challenge === true ? SPACE_DESIGN.challengePower : 1;
 }
 
-/** 唯一最终收益包装：IP / ST 等最终产出都在写回 state 前过这里。 */
+/**
+ * 唯一最终收益包装：挑战内 `Decimal.pow(value, 0.5)`，普通状态原样返回。
+ * 连续产出（ST、无限长河、被动 IP）必须先对「每秒速率」应用本函数，再乘 dt；
+ * 若对每帧增量开方，奖励会随帧率变化（60fps 比 1fps 多很多）。
+ */
 export function spaceApplyFinalGain(state, value) {
   const v = D(value);
   const p = spaceChallengePower(state);
@@ -49,7 +53,7 @@ export function spaceSeFromIp(ip) {
   return Decimal.pow(10, exp).floor();
 }
 
-/** ST 基础产量（每秒）；`globalMult` 由 tick 传入，避免公式层循环依赖。 */
+/** ST 基础产量（每秒）；`globalMult` 由 tick 传入，挑战内对速率 ^0.5。 */
 export function spaceStRate(state, globalMult) {
   const se = D(state?.space?.se);
   const gm = D(globalMult);
@@ -94,7 +98,10 @@ export function spaceTick(state, dt, globalMult) {
   if (rate.gt(0)) sp.st = D(sp.st).add(rate.mul(d));
 }
 
-/** 进入挑战：必须先执行一次**新的永恒重置**；进入时记 IP 峰值基线。 */
+/**
+ * 低层入口：只标记挑战并记 IP 峰值基线，**不会执行重置**。
+ * UI / 外部调用必须使用 `engine.startSpaceChallenge()`（先重置再进入）。
+ */
 export function enterSpaceChallenge(state) {
   if (!spaceUnlocked(state)) return { ok: false, reason: "locked" };
   const sp = state?.space;
@@ -123,10 +130,6 @@ export function exitSpaceChallenge(state) {
   if (!sp || sp.challenge !== true) return { ok: false, reason: "inactive" };
   sp.challenge = false;
   return { ok: true };
-}
-
-export function toggleSpaceChallenge(state) {
-  return state?.space?.challenge === true ? exitSpaceChallenge(state) : enterSpaceChallenge(state);
 }
 
 // ══════════════════════════════════════════════════════════
@@ -166,7 +169,7 @@ export function spaceSoftLevel(level, cap) {
 
 /** du4：免费 ZPE 引擎等级（+10·n_eff）。 */
 export function spaceDu4EngineLevels(state) {
-  return 10 * spaceSoftLevel(spaceLevel(state, "du4"), 1e6);
+  return 10 * spaceSoftLevel(spaceLevel(state, "du4"), SPACE_SOFT_CAPS.du4);
 }
 
 /** du5：熵→粒子倍率 ×10^√n。 */
@@ -178,7 +181,7 @@ export function spaceDu5Mult(state) {
 
 /** du6：计数频率 ×(1 + 0.5√n_eff)。 */
 export function spaceDu6Mult(state) {
-  const n = spaceSoftLevel(spaceLevel(state, "du6"), 1e8);
+  const n = spaceSoftLevel(spaceLevel(state, "du6"), SPACE_SOFT_CAPS.du6);
   return n > 0 ? D(1).add(D(n).pow(0.5).mul(0.5)) : D(1);
 }
 
@@ -200,12 +203,13 @@ export function spaceDu9Mult(state) {
  */
 export function spaceDu11Floor(state) {
   if (spaceLevel(state, "du11") <= 0) return 0;
-  const C = D(1e5);
+  const { knee, start, span, ceiling } = SPACE_DU11_CURVE;
+  const C = D(knee);
   const st = D(state?.space?.st);
-  if (st.lte(C)) return 0.3;
-  if (!st.isFinite()) return 0.95;
+  if (st.lte(C)) return start;
+  if (!st.isFinite()) return st.isNan?.() ? start : ceiling;
   const x = st.sub(C);
-  return Math.min(0.95, 0.3 + 0.7 * x.div(x.add(C)).toNumber());
+  return Math.min(ceiling, start + span * x.div(x.add(C)).toNumber());
 }
 
 /**

@@ -30,6 +30,12 @@ export const SPACE_DESIGN = {
  */
 export const SPACE_DU_AUTO = { buyPerSecond: 100 };
 
+/** du4 / du6 的软上限起点（级）；超过后仍可购买，等效等级按核心公式收敛。 */
+export const SPACE_SOFT_CAPS = Object.freeze({ du4: 1e6, du6: 1e8 });
+
+/** du11 下限曲线的唯一参数：knee = 1e5 ST，0.3 起、渐近封顶 0.95。 */
+export const SPACE_DU11_CURVE = Object.freeze({ knee: "1e5", start: 0.3, span: 0.7, ceiling: 0.95 });
+
 /**
  * 升级表。`cost` 是**展示文案**；实际价格公式等引擎接线时再放进这里。
  * @typedef {{
@@ -134,6 +140,8 @@ export const SPACE_UPGRADES = [
   },
 ];
 
+const SPACE_UPGRADE_MAP = new Map(SPACE_UPGRADES.map((u) => [u.id, u]));
+
 export function spaceUpgradeById(id) {
-  return SPACE_UPGRADES.find((u) => u.id === id) ?? null;
+  return SPACE_UPGRADE_MAP.get(id) ?? null;
 }

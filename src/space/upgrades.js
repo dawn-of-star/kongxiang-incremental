@@ -11,7 +11,7 @@
  */
 import Decimal from "../../dist/break_eternity.esm.js";
 import { spaceLevel, spaceUnlocked } from "./core.js";
-import { SPACE_DU_AUTO, SPACE_UPGRADES } from "./config.js";
+import { SPACE_DU_AUTO, SPACE_UPGRADES, spaceUpgradeById } from "./config.js";
 
 const D = (x) => new Decimal(x ?? 0);
 /** du 自动购买的运行时余量：只活在当前 state 对象上，不进存档、不污染 state 键空间。 */
@@ -23,7 +23,7 @@ const AUTO_DU_CONFIGS = SPACE_UPGRADES.filter(
 );
 
 export function spaceUpgradeConfig(id) {
-  return SPACE_UPGRADES.find((u) => u.id === id) ?? null;
+  return spaceUpgradeById(id);
 }
 
 /** 当前等级；单次升级返回 0/1。 */
