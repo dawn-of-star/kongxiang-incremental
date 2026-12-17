@@ -124,9 +124,12 @@ function applyTimedIncome(state, dt) {
     const before = Math.min(state.infinityElapsed - dt, cap);   // 本帧之前的可计时长
     const after = Math.min(state.infinityElapsed, cap);         // 本帧之后
     if (after > before) {
-      const gain = spaceApplyFinalGain(state, D(after - before)
+      // ★ 连续收益必须对「每秒速率」应用挑战 ^0.5，再乘本帧秒数。
+      //   若先乘 dt 再开方，60fps 会比 1fps 多拿 √60 倍（同段时间奖励依赖帧率 ✗）。
+      const perSecond = D(1)
         .div(INFINITY_UPGRADES.ipTime.secondsPerPoint)
-        .mul(ipDoubleMult(state)));
+        .mul(ipDoubleMult(state));
+      const gain = spaceApplyFinalGain(state, perSecond).mul(after - before);
     state.infinityPoints = state.infinityPoints.add(gain);
       // 本次无限"实时累计了多少"（仅供日志与界面显示；上限 = 30 分钟那笔）
     // ★ 数值约定 #3：别再 toNumber ✗（IP 累加量会超过 1.8e308）
@@ -373,7 +376,9 @@ function runAutoCrunchAndPassive(state, dt) {
   maybeAutoCrunch(state, doBigCrunch, bigCrunchGain);   // ★ 2026：×最高 用**本次收益** ✓
   // ★★★ 2026：**每秒 1% 本次无限可获得的 IP**（中间难度全清奖励；未解锁 ⇒ 恰好 0 ✓）
   //   ⚠️ 收益源走 bigCrunchGain（唯一数据源），当参数传进去避免循环 import ✓
-  applyTangramPassiveIp(state, dt, bigCrunchGain);
+  // ★ tick 的 dt 是秒；被动 IP API 明确定义为毫秒（1%/秒 = 每秒 0.01×峰值）。
+  //   旧写法直接把秒当毫秒传，实际只有设计的 1/1000。
+  applyTangramPassiveIp(state, dt * 1000, bigCrunchGain);
   // ★★★ 2026（本地 AD 源码 `core/autobuyers/big-crunch-autobuyer.js`）——
   //   AD 的 X_HIGHEST 比的是 `records.thisEternity.maxIP`（本永恒**持有 IP 的峰值**）✓
   //   ⇒ 这里维护同一个量（不再是"单次收益纪录" ✗）

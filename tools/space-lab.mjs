@@ -9,7 +9,7 @@ import Decimal from "../dist/break_eternity.esm.js";
 import { newState, serialize, deserialize } from "../src/state.js";
 import { bigCrunchGain, darkEnergyMultiplier, darkEnergyRate, overloadFactor } from "../src/formulas.js";
 import { darkMatterAdditiveTerm, deGrowthRate } from "../src/config.js";
-import { startSpaceChallenge } from "../src/engine.js";
+import { startSpaceChallenge, tick } from "../src/engine.js";
 import { autoBuySpaceDu, buySpaceUpgrade, spaceUpgradeCost } from "../src/space/upgrades.js";
 import {
   SPACE_UNLOCK_EP, spaceSeFromIp, spaceStRate, spaceChallengePower, spaceApplyFinalGain,
@@ -140,10 +140,52 @@ console.log("=".repeat(96));
   });
   const a = tangramPassiveIpGain(mk(false), 1000, () => D(0));
   const b = tangramPassiveIpGain(mk(true), 1000, () => D(0));
+  const split = tangramPassiveIpGain(mk(true), 500, () => D(0)).mul(2);
   const want = a.pow(0.5);
-  ck("最终 IP 收益（巧板被动）：挑战内严格 ^0.5",
-    a.gt(0) && b.sub(want).abs().div(want).lt(1e-12),
-    `全额=${String(a).slice(0, 20)}｜挑战=${String(b).slice(0, 20)}｜应=${String(want).slice(0, 20)}`);
+  ck("最终 IP 收益（巧板被动）：挑战内严格 ^0.5，且帧长无关",
+    a.gt(0) && b.sub(want).abs().div(want).lt(1e-12)
+      && split.sub(b).abs().div(b).lt(1e-12),
+    `全额=${String(a).slice(0, 20)}｜挑战=${String(b).slice(0, 20)}｜应=${String(want).slice(0, 20)}｜拆两帧=${String(split).slice(0, 20)}`);
+}
+
+{
+  const mk = () => {
+    const s = newState();
+    s.ipTimeBought = true;
+    s.space.challenge = true;
+    return s;
+  };
+  const one = mk();
+  tick(one, 1);
+  const many = mk();
+  for (let i = 0; i < 100; i++) tick(many, 0.01);
+  const a = one.infinityPoints;
+  const b = many.infinityPoints;
+  ck("最终 IP 收益（无限长河）：挑战内按速率 ^0.5，1×1s == 100×0.01s",
+    a.gt(0) && a.sub(b).abs().div(a).lt(1e-9),
+    `1×1s=${String(a).slice(0, 20)}｜100×0.01s=${String(b).slice(0, 20)}`);
+}
+
+{
+  const mk = (challenge) => {
+    const s = newState();
+    s.brokenInfinity = true;
+    s.maxIpThisEternity = D("1e1000");
+    s.tangramCleared = [6, 6, 6, 6, 0, 0];
+    s.space.challenge = challenge;
+    s.pageUnlocked.space = true;
+    return s;
+  };
+  const off = mk(false);
+  tick(off, 1);
+  const on = mk(true);
+  tick(on, 1);
+  const want = off.infinityPoints.pow(0.5);
+  ck("挂机被动 IP 接真实 tick：1 秒到账 1%×峰值；挑战内 ^0.5",
+    off.infinityPoints.eq(D("1e998")) && on.infinityPoints.gt(0)
+      && on.infinityPoints.sub(want).abs().div(want).lt(1e-12)
+      && on.space.se.gt(0),
+    `普通=${String(off.infinityPoints).slice(0, 18)}｜挑战=${String(on.infinityPoints).slice(0, 18)}｜SE=${String(on.space.se).slice(0, 14)}`);
 }
 
 {
@@ -205,13 +247,37 @@ console.log("=".repeat(96));
   const bought = autoBuySpaceDu(s, 1);
   ck("du7 自动化：按秒买 du1~du6、与手动开关联动",
     bought > 0 && spaceLevel(s, "du1") > 0 && spaceLevel(s, "du6") > 0
-      && spaceLevel(s, "du7") === 1 && spaceLevel(s, "du4") > 0,
+      && spaceLevel(s, "du7") === 1 && spaceLevel(s, "du4") > 0
+      && !Object.prototype.hasOwnProperty.call(s.space, "autoDuCarry")
+      && !JSON.stringify(serialize(s)).includes("autoDuCarry"),
     `1 秒买 ${bought} 级｜du1=${spaceLevel(s, "du1")}｜du4=${spaceLevel(s, "du4")}｜du6=${spaceLevel(s, "du6")}`);
   const before = spaceLevel(s, "du1");
   s.autoToggles.autoSpaceDu = false;
   const off = autoBuySpaceDu(s, 1);
   ck("du7 自动开关关闭则不再买", off === 0 && spaceLevel(s, "du1") === before,
     `off bought=${off}｜du1=${spaceLevel(s, "du1")}`);
+}
+
+{
+  const mk = () => {
+    const s = newState();
+    s.eternityPoints = D("1e1200");
+    s.space.upgrades.du7 = true;
+    s.space.se = D("1e30");
+    s.autoToggles.autoSpaceDu = true;
+    return s;
+  };
+  const one = mk();
+  const n1 = autoBuySpaceDu(one, 1);
+  const many = mk();
+  let n2 = 0;
+  for (let i = 0; i < 1000; i++) n2 += autoBuySpaceDu(many, 0.001);
+  const sameLevels = ["du1", "du2", "du3", "du4", "du5", "du6"]
+    .every((id) => spaceLevel(one, id) === spaceLevel(many, id));
+  const rel = one.space.se.sub(many.space.se).abs().div(one.space.se);
+  ck("du7 自动化：按秒预算帧率无关（1s == 1000×1ms；批量与逐帧同结果）",
+    n1 === n2 && n1 === 600 && sameLevels && rel.lt(1e-12),
+    `1s=${n1} 级｜1000×1ms=${n2} 级｜等级一致=${sameLevels}｜SE相对差=${rel.toString()}`);
 }
 
 {

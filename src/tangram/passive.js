@@ -44,8 +44,9 @@ export function tangramPassiveIpGain(state, dtSec, gainFn) {
     ? new Decimal(peakHeld)
     : (state?.infinityPoints != null ? new Decimal(state.infinityPoints) : gainFn(state));
   if (!g || !g.gt || !g.gt(0)) return new Decimal(0);
-  // ★ 最终收益：挑战内 ^0.5；普通状态无操作。
-  return spaceApplyFinalGain(state, g.mul(frac).mul(dt / 1000)); // ⚠️ dt 是**毫秒**（与 tick 一致）
+  // ★ 最终收益：挑战内对每秒产出率 ^0.5，再按本次时长累积，保证与帧率无关。
+  const rate = spaceApplyFinalGain(state, g.mul(frac));
+  return rate.mul(dt / 1000);                                // ⚠️ dt 是**毫秒**（与 tick 一致）
 }
 
 /** 便捷版：直接加到 state 上（返回加了多少，供日志/断言用）✓ */
