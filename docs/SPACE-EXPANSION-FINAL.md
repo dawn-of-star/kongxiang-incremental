@@ -349,6 +349,9 @@ du1 落暗物质加法项、du2 落七巧板有效加成、du3 落量子强度�
 - **存档输入清洗**：SE/ST/峰值负值与非有限值归零；可重复 du 等级取整并夹到安全整数；
   单次升级统一为 `true`；未知 du id 丢弃。
 - **UI**：历史峰值不因重置误显示；进度从解锁点起算；`spaceViewState` 纯函数有断言。
+- **热路径**：`renderSpace` 对文本/属性做写前比较，稳态无冗余 DOM 写并复用已算价格；
+  tick 只在空间已解锁且有 SE 时计算 `globalMultiplier`；挑战 SE 目标在 IP 峰值不变时缓存；
+  自动购买零余额直接短路。`restoreSpace` 抽到 `src/state/space-restore.js`，守 350 行预算。
 
 仍未完成（**不要把本节当成上线验收**）：
 
