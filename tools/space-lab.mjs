@@ -7,17 +7,23 @@
  */
 import Decimal from "../dist/break_eternity.esm.js";
 import { newState, serialize, deserialize } from "../src/state.js";
-import { bigCrunchGain, darkEnergyMultiplier, darkEnergyRate, overloadFactor } from "../src/formulas.js";
-import { darkMatterAdditiveTerm, deGrowthRate } from "../src/config.js";
+import { bigCrunchGain, conversion, darkEnergyMultiplier, darkEnergyRate, overloadFactor, zpeBaseMultiplier } from "../src/formulas.js";
+import {
+  darkMatterAdditiveTerm, deGrowthRate, effectiveEngineLevel, eternityGain,
+  quantumPerPair, zpeEngineCountFreqUnlocked,
+} from "../src/config.js";
 import { startSpaceChallenge, tick } from "../src/engine.js";
+import { doClick } from "../src/engine/actions.js";
 import { autoBuySpaceDu, buySpaceUpgrade, spaceUpgradeCost } from "../src/space/upgrades.js";
 import {
   SPACE_UNLOCK_EP, spaceSeFromIp, spaceStRate, spaceChallengePower, spaceApplyFinalGain,
   enterSpaceChallenge, exitSpaceChallenge, spaceTick, spaceLevel,
   spaceDuMult, spaceDu4EngineLevels, spaceDu5Mult, spaceDu6Mult, spaceDu9Mult, spaceDu11Floor,
 } from "../src/space/core.js";
-import { eternityGain } from "../src/config.js";
 import { tangramPassiveIpGain } from "../src/tangram/passive.js";
+import { tangramConvRateMult, tangramCountFreqMult } from "../src/tangram/bonus.js";
+import { countFreqAddTerm } from "../src/formulas/global.js";
+import { dreamCoefficient } from "../src/formulas/core.js";
 import { spaceProgressPercent, spaceViewState } from "../src/space/view.js";
 
 const D = (x) => new Decimal(x);
@@ -384,6 +390,116 @@ console.log("=".repeat(96));
       && Math.abs(over.d6 - (1 + 0.5 * Math.sqrt(5.05e9))) < 1e-6
       && [atCap.d4, atCap.d6, over.d4, over.d6].every(Number.isFinite),
     `C⇒du4=${atCap.d4.toExponential(3)}/du6=${atCap.d6.toFixed(2)}｜100C⇒du4=${over.d4.toExponential(3)}/du6=${over.d6.toFixed(2)}`);
+}
+
+{
+  // ── du1~du6/du9 的真实落点，不只测 helper ──
+  const mkDM = () => {
+    const s = newState();
+    s.eternityCount = D(4);
+    s.eternityDarkMatter = 122;
+    s.v1Log10 = 130;
+    s.darkEnergy = D("1e300");
+    s.darkEnergyTotal = D("1e300");
+    s.zpe = D("1e300");
+    s.phaseTransmuterUnlocked = true;
+    s.zpeEngineUnlocked = true;
+    s.zpeEngineLevel = D(100);
+    return s;
+  };
+  const dmOff = darkMatterAdditiveTerm(mkDM());
+  const dmOnState = mkDM();
+  dmOnState.space.upgrades.du1 = 1;
+  const dmOn = darkMatterAdditiveTerm(dmOnState);
+
+  const tg = newState();
+  const convOff = tangramConvRateMult(tg).toNumber();
+  const freqOff = tangramCountFreqMult(tg).toNumber();
+  tg.space.upgrades.du2 = 1;
+  const convOn = tangramConvRateMult(tg).toNumber();
+  const freqOn = tangramCountFreqMult(tg).toNumber();
+
+  const qu = newState();
+  const qpOff = quantumPerPair(qu);
+  qu.space.upgrades.du3 = 1;
+  const qpOn = quantumPerPair(qu);
+
+  const eng = newState();
+  eng.zpeEngineUnlocked = true;
+  const engOff = effectiveEngineLevel(eng).toNumber();
+  eng.space.upgrades.du4 = 10;
+  const engOn = effectiveEngineLevel(eng).toNumber();
+
+  const du4A = newState();
+  du4A.zpeEngineUnlocked = true;
+  du4A.space.upgrades.du4 = 10;
+  du4A.darkEnergy = D("1e10");
+  du4A.darkEnergyTotal = D("1e10");
+  const du4Base = newState();
+  du4Base.zpeEngineUnlocked = true;
+  du4Base.darkEnergy = D("1e10");
+  du4Base.darkEnergyTotal = D("1e10");
+  tick(du4A, 0.01);
+  tick(du4Base, 0.01);
+
+  const ent = newState();
+  ent.levels.entropyCoeff = D(10);
+  const convEntOff = conversion(ent).output;
+  ent.space.upgrades.du5 = 1;
+  const convEntOn = conversion(ent).output;
+
+  const freq = newState();
+  const freqBase = countFreqAddTerm(freq).toNumber();
+  freq.space.upgrades.du6 = 1;
+  const freqBoost = countFreqAddTerm(freq).toNumber();
+
+  const vdOffState = newState();
+  vdOffState.quantum = D(100);
+  vdOffState.voidUpgrades = { v1: true, v4: true, v5: true, v7: true };
+  vdOffState.levels.entropyCoeff = D(10);
+  const vdOff = {
+    v1: zpeBaseMultiplier(vdOffState).toNumber(),
+    v4: dreamCoefficient(vdOffState),
+    v5: conversion(vdOffState).output.toNumber(),
+    v7: doClick(vdOffState).toNumber(),
+  };
+  const vdOnState = newState();
+  vdOnState.quantum = D(100);
+  vdOnState.voidUpgrades = { v1: true, v4: true, v5: true, v7: true };
+  vdOnState.levels.entropyCoeff = D(10);
+  vdOnState.space.upgrades.du9 = true;
+  const vdOn = {
+    v1: zpeBaseMultiplier(vdOnState).toNumber(),
+    v4: dreamCoefficient(vdOnState),
+    v5: conversion(vdOnState).output.toNumber(),
+    v7: doClick(vdOnState).toNumber(),
+  };
+  const du9 = spaceDu9Mult(vdOnState);
+  const ratio9 = (a, b) => a > 0 && Math.abs(b / a - du9) / du9 < 1e-12;
+  const engFreqUnlocked = (() => {
+    const s = newState();
+    s.zpeEngineUnlocked = true;
+    s.space.upgrades.du4 = 1;                    // 10 个免费引擎等级 ≥ 门槛 5
+    return zpeEngineCountFreqUnlocked(s);
+  })();
+
+  ck("du1 落点：暗物质加法项 ×10", dmOff.gt(0) && dmOn.eq(dmOff.mul(10)),
+    `${String(dmOff).slice(0, 14)} → ${String(dmOn).slice(0, 14)}`);
+  ck("du2 落点：七巧板转化/计数倍率 ×10", convOff > 0 && convOn === convOff * 10 && freqOn === freqOff * 10,
+    `转化 ${convOff}→${convOn}｜计数 ${freqOff}→${freqOn}`);
+  ck("du3 落点：每对量子 2→20", qpOff === 2 && qpOn === 20, `${qpOff}→${qpOn}`);
+  ck("du4 落点：有效引擎等级 0→100，且解锁计数频率、加速 DE 自增长",
+    engOff === 0 && engOn === 100 && engFreqUnlocked && du4A.darkEnergy.gt(du4Base.darkEnergy),
+    `有效等级 ${engOff}→${engOn}｜计数频率解锁=${engFreqUnlocked}｜DE ${du4Base.darkEnergy}→${du4A.darkEnergy}`);
+  ck("du5 落点：熵→粒子 output ×10", convEntOff.gt(0) && convEntOn.eq(convEntOff.mul(10)),
+    `${convEntOff.toString()}→${convEntOn.toString()}`);
+  ck("du6 落点：计数频率 1→1.5", freqBase === 1 && freqBoost === 1.5,
+    `${freqBase}→${freqBoost}`);
+  ck("du9 落点：v1/v4/v5/v7 数值型虚空升级强度均 ×du9Mult（≈3.004）",
+    ratio9(vdOff.v1, vdOn.v1) && ratio9(vdOff.v4, vdOn.v4) && vdOn.v5 > vdOff.v5
+      && ratio9(vdOff.v7, vdOn.v7),
+    `du9=${du9.toFixed(4)}｜v1 ${vdOff.v1}→${vdOn.v1}｜v4 ${vdOff.v4}→${vdOn.v4}`
+      + `｜v5 ${vdOff.v5}→${vdOn.v5}｜v7 ${vdOff.v7}→${vdOn.v7}`);
 }
 
 {

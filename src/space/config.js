@@ -114,10 +114,10 @@ export const SPACE_UPGRADES = [
     deferred: true, deferredReason: "IP 倍率禁令：本阶段暂缓",
   },
   {
-    id: "du9", name: "虚空升级强度", slot: "虚空升级效果",
+    id: "du9", name: "虚空升级强度", slot: "虚空升级效果（v1~v8 数值型）",
     currency: "st", repeatable: false,
-    effect: "∝ log10(量子数)（封顶）",
-    desc: "所有虚空升级的强度按量子数量获得有封顶的倍增。",
+    effect: "数值型 v1~v8 强度 ×1..×10（随 log10 量子数）",
+    desc: "所有数值型虚空升级（v1~v8）的强度按量子数量获得有封顶的倍增；v9 是自动化/门槛结构，不参与倍率。",
     cost: "1e3 ST · 单次",
     baseCost: "1e3",
   },

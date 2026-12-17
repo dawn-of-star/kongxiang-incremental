@@ -7,7 +7,7 @@
 import { autoAcquire, autoAcquireDream } from "./actions.js";
 import { maybeAutoCrunch } from "../autocrunch.js";
 import { doBigCrunch } from "./collapse.js";
-import { BASE, COLLAPSE, INFINITY_UPGRADES, crunchThreshold, deEngineLevelBonus, deGrowthRate, hasEternityMilestone, ipDoubleMult, markPageUnlocked, quantumPerPair, quantumStepMult, quantumZpeRequirement, zpeEngineLevel, zpeEngineUnlocked } from "../config.js";
+import { BASE, COLLAPSE, INFINITY_UPGRADES, crunchThreshold, deEngineLevelBonus, deGrowthRate, effectiveEngineLevel, hasEternityMilestone, ipDoubleMult, markPageUnlocked, quantumPerPair, quantumStepMult, quantumZpeRequirement, zpeEngineUnlocked } from "../config.js";
 import { sci } from "../format.js";
 import { D, bigCrunchGain, checkDeMilestones, checkQuantumMilestones, checkZpeMilestones, collapseUnlocked, darkEnergyRate, floorDiv, globalMultiplier, matterGainOver, zpeRate } from "../formulas.js";
 import { spaceApplyFinalGain, spaceTick } from "../space/core.js";
@@ -197,7 +197,8 @@ function advanceDarkEnergy(state, dt) {
   //        数学效果：`dx/dt ∝ √x` ⇒ `x ∝ t²`（**多项式**，不是指数 ✗）
   //        ⇒ 越到后期越自我减速 ✓（等级 1021 时倍率从 ×103 降到 ×4.2 ✓）
 if (state.zpeEngineUnlocked) {
-  const lv = zpeEngineLevel(state).toNumber();
+  // ★ 引擎等级的唯一实发口径：含七巧板覆盖/挑战奖励/du4 免费等级（不再是裸购买等级）。
+  const lv = effectiveEngineLevel(state).toNumber();
   const engineMult = deEngineLevelBonus(lv);
   // 2026: a must be a finite non-negative number (a Number leaking in would make DE Infinity).
   let a = deGrowthRate(state, engineMult);

@@ -9,6 +9,7 @@ import { autoEnabled, dreamAutoBuyTick } from "../dream-effects.js";
 import { D, clampToAffordable, floorDiv, geometricSum, isAutoAcquire, repeatableCost, trapCost } from "../formulas.js";
 import { buyDeUpgradeBatch, buyIpDoubleMax, buyZpeEngineLevel } from "./purchases.js";
 import { addLevel, levelOf, pushLevelLog, pushLog } from "../state.js";
+import { spaceDu9Mult } from "../space/core.js";
 
 
 export function doClick(state) {
@@ -16,7 +17,7 @@ export function doClick(state) {
   // m1：+10
   if (state.zpeMilestones.m1) gain = gain.add(10);
   // v7：×5
-  if (state.voidUpgrades.v7) gain = gain.mul(5);
+  if (state.voidUpgrades.v7) gain = gain.mul(5).mul(spaceDu9Mult(state));
   state.resources.entropy = state.resources.entropy.add(gain);
   state.stats.clicks += 1;
   return gain;

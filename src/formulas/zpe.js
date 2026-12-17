@@ -11,6 +11,7 @@ import { deLevelOf, hasDe, hasV9, hasVoid, hasZpe } from "../state.js";
 import Decimal from "../../dist/break_eternity.esm.js";
 import { tangramRewardEffects } from "../tangram/core.js";   // ★ 2026-10-22：前两组清满 ⇒ neko 指数作用于 ZPE ✓
 import { nekoGlobalExponent } from "../config/neko.js";
+import { spaceDu9Mult } from "../space/core.js";
 
 export function zpeMultiplier(state) {
   const z = state.zpe.gt(0) ? state.zpe : D(0);
@@ -97,6 +98,7 @@ export function zpeBaseMultiplier(state) {
     b = b.mul(3);
     const count = Object.values(state.voidUpgrades).filter(Boolean).length;
     b = b.mul(D(1).add(D(count).mul(10)));
+    b = b.mul(spaceDu9Mult(state));               // du9：所有数值型虚空升级强度
   }
   if (hasVoid(state, "v6")) b = b.mul(5).mul(voidBoostMult(state));
   return b;

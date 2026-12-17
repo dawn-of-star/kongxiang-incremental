@@ -13,6 +13,7 @@ import { D, conversion, darkEnergyMultiplier, darkEnergyRate, deUpgradeCost, eff
 import { deLevelOf, levelOf } from "./state.js";
 import { $, effectText, el, escapeHtml, fmt, fmtMult, fmtTime, sci } from "./ui-core.js";
 import { renderEternityMilestones, renderEternityUpgrades } from "./ui-eternity.js";
+import { spaceDu9Mult } from "./space/core.js";
 import Decimal from "../dist/break_eternity.esm.js";
 
 let lastLogSig = "";
@@ -94,7 +95,7 @@ export function renderClickAndUpgrades(state) {
   // ── 点击 ──
   let clickGain = new Decimal(BASE.clickGain);
   if (state.zpeMilestones.m1) clickGain = clickGain.add(10);
-  if (state.voidUpgrades.v7) clickGain = clickGain.mul(5);
+  if (state.voidUpgrades.v7) clickGain = clickGain.mul(5).mul(spaceDu9Mult(state));
   el["click-gain"].textContent = `+${fmt(clickGain)} 熵 / 次`;
 
   // ── 三条可重复升级 ──

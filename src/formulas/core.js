@@ -6,6 +6,7 @@
  */
 import { REPEATABLE } from "../config.js";
 import { hasVoid, levelOf } from "../state.js";
+import { spaceDu9Mult } from "../space/core.js";
 import Decimal from "../../dist/break_eternity.esm.js";
 
 
@@ -82,7 +83,8 @@ export function clampToAffordable(first, r, pool, n) {
 
 /** 梦想点的系数。v4 把它从 0.02 提到 0.08。 */
 export function dreamCoefficient(state) {
-  return hasVoid(state, "v4") ? 0.08 : 0.02;
+  // du9 只放大 v4 这条升级带来的系数，不放大未购买时的基础 0.02。
+  return hasVoid(state, "v4") ? 0.08 * spaceDu9Mult(state) : 0.02;
 }
 
 /**

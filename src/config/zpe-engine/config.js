@@ -307,7 +307,7 @@ export function zpeEngineMultBonus(state) {
 
 /** ③ 是否已解锁（等级 ≥ countFreqLevel） */
 export function zpeEngineCountFreqUnlocked(state) {
-  return zpeEngineUnlocked(state) && zpeEngineLevel(state).toNumber() >= ZPE_ENGINE.countFreqLevel;
+  return zpeEngineUnlocked(state) && effectiveEngineLevel(state).toNumber() >= ZPE_ENGINE.countFreqLevel;
 }
 
 // ══════════════════════════════════════════════════════════
@@ -369,4 +369,3 @@ export function effectiveEngineLevel(state) {
 //      · 1e300 封顶 ⇒ L≈35 封顶 ⇒ 2^35 = 3.4e10 ⇒ 约 9.5 阶
 //     ⚠️ 9.5 阶 < 28.25 阶 ⇒ **单靠它仍不够**（与线性版同一个结论：它只是"最终乘区"的一环，
 //        剩下的大头必须来自深度收益/引擎）。这条**不是新问题**，是待解决的数值问题。
-

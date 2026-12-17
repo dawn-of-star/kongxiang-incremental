@@ -12,7 +12,7 @@ import { particleTimeBoost } from "./quantum.js";
 import { deLevelOf, hasDe, hasV9, hasVoid, hasZpe, levelOf } from "../state.js";
 import { tangramConvRateMult } from "../tangram/bonus.js";
 import { rewardConvSlopeMult } from "../tangram/reward.js";
-import { spaceDu5Mult } from "../space/core.js";
+import { spaceDu5Mult, spaceDu9Mult } from "../space/core.js";
 import { effectiveTraps, zpeMultiplier } from "./zpe.js";
 
 export function entropyRate(state) {
@@ -50,7 +50,7 @@ export function conversion(state) {
   // ★★★ 2026：**横轴**（覆盖率 ⇒ 熵→粒子速率 0.1 → 1e13）—— 直接乘在**斜率**上 ✓
   perLevel = perLevel.mul(tangramConvRateMult(state));
   perLevel = perLevel.mul(rewardConvSlopeMult(state));   // ★ 2026：挑战奖励（d4 全清 ⇒ ×10）✓
-  if (hasVoid(state, "v5")) perLevel = perLevel.add(0.5);
+  if (hasVoid(state, "v5")) perLevel = perLevel.add(D(0.5).mul(spaceDu9Mult(state)));
   if (hasCollapse(state, "cm5")) perLevel = perLevel.mul(transmuterIpMult(state));   // ⑤ 相变仪随 IP（对数）
   // ★ 「凝聚斜率」：直接加在**斜率**上（不是乘一个倍率）。
   //   加法形式让转换率封顶在 perLevel/thresholdPerLevel；
