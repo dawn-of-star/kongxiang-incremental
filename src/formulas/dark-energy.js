@@ -32,10 +32,12 @@ export function darkEnergyMultiplier(state) {
   // ★ 2026-10-25 归一化：暗能量倍率改用**有效量**（DE_EFF_CAP 渐近上限），
   //   不再削 DE 的产出/自增长。用累计总量算，避免花钱导致倍率下降。
   //   du11 在此抬“被削弱后的下限”，不再碰物质 overload。
-  const rawLog10 = de.gt(0) ? de.log10().toNumber() : 0;
+  // ★ 全程 Decimal：DE 的 log10 本身可以超过 Number.MAX_VALUE（如 10^(10^309)），
+  //   转 Number 会变 Infinity，导致 du11 的下限分支被静默跳过。
+  const rawLog10 = de.gt(0) ? de.log10() : D(0);
   const cappedLog10 = effectiveDarkEnergyLog10Of(de);
   const effLog10 = spaceDeEffectiveLog10(state, rawLog10, cappedLog10);
-  const x = D(effLog10 * 3.321928094887362);   // log2(10^L) = L·log2(10)
+  const x = D(effLog10).mul(3.321928094887362);   // log2(10^L) = L·log2(10)
   const coeff = Decimal.min(D(0.1).add(x.div(20).mul(0.15)), D(0.25));
   // ★ 量子：作为**基础加成**加进括号里（a区），量是 q²。
   //   `暗能量倍率 = (1 + 0.25·log2(暗能量)) + q²`

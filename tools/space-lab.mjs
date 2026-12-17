@@ -42,6 +42,8 @@ console.log("=".repeat(96));
     ["1e308", "5"],
     ["1e400", "1000"],
     ["1e1200", "1e23"],
+    ["1e280", "1"],
+    ["1e279.999", "0"],
   ];
   const rows = cases.map(([ip, want]) => [ip, spaceSeFromIp(D(ip)).toString(), want]);
   ck("SE 端点", rows.every(([, got, want]) => got === want), rows.map(([ip, got]) => `${ip}⇒${got}`).join("｜"));
@@ -564,6 +566,20 @@ console.log("=".repeat(96));
     Math.abs(a2 / a1 - 1) < 1e-12 && m1.isFinite() && m2.isFinite()
       && m2.sub(m1).abs().lt(1) && m2.lt(400),
     `a(1e300)=${a1}｜a(1e5000)=${a2}｜mult(1e1000)=${String(m1).slice(0, 18)}｜mult(1e2000)=${String(m2).slice(0, 18)}`);
+}
+
+{
+  const huge = D(10).pow(D(10).pow(309));         // log10(DE)=1e309 ⇒ 超出 Number 上限
+  const a = newState();
+  a.darkEnergyTotal = huge;
+  const off = darkEnergyMultiplier(a);
+  a.space.st = D("1e300");
+  a.space.upgrades.du11 = true;
+  const on = darkEnergyMultiplier(a);
+  ck("du11 对超 Number 范围的 log10(DE) 仍生效（全程 Decimal，不静默跳过）",
+    off.isFinite() && on.isFinite() && on.gt(off)
+      && on.div(off).gt("1e300"),
+    `无du11=${off.toString()}｜有du11=${String(on).slice(0, 22)}｜比值≈${on.div(off).toExponential(3)}`);
 }
 
 console.log();

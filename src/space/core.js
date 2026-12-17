@@ -49,7 +49,7 @@ export function spaceSeFromIp(ip) {
   const v = D(ip);
   if (!v.gt(0)) return D(0);
   const exp = v.log10().div(SPACE_SE_DIVISOR).add(SPACE_SE_OFFSET);
-  if (exp.lte(0)) return D(0);
+  if (exp.lt(0)) return D(0);           // exp=0 ⇒ 10^0=1，边界必须给 1（不是 0）
   return Decimal.pow(10, exp).floor();
 }
 
@@ -213,15 +213,16 @@ export function spaceDu11Floor(state) {
 }
 
 /**
- * 给“DE 有效量”应用 du11 下限：
+ * 给“DE 有效量”应用 du11 下限（全程 Decimal，rawLog10 可以是超过 Number 上限的巨数）：
  *   L_eff' = max(L_capped, floor × L_raw)
  * 因为 darkEnergyMultiplier 的 DE 项与 log 线性，这等价于
  * “被削弱后的倍率至少保留 floor 比例”。
  */
 export function spaceDeEffectiveLog10(state, rawLog10, cappedLog10) {
   const floor = spaceDu11Floor(state);
-  const raw = Number(rawLog10);
-  const capped = Number(cappedLog10);
-  if (!(floor > 0) || !Number.isFinite(raw) || !Number.isFinite(capped)) return capped;
-  return Math.max(capped, floor * Math.max(0, raw));
+  const capped = D(cappedLog10);
+  if (!(floor > 0)) return capped;
+  const raw = D(rawLog10);
+  if (!raw.isFinite() || !capped.isFinite()) return capped;
+  return Decimal.max(capped, raw.max(0).mul(floor));
 }
