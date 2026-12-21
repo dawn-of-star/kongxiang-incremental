@@ -9,6 +9,26 @@
 
 ---
 
+## 0.8.9 — 空间膨胀修正 + 热路径性能优化 + MITNC 许可
+
+> **公告**：这一版没有新增数值线，主要是把空间膨胀的规则落地修对、把卡顿的热点削掉，并把许可切到 MITNC-1.0。
+>
+> · **空间膨胀**：挑战中的 `^0.5` 现在是真正的最终收益指数（不是 ×0.5）；被动 IP 不再复利；
+>   du4 / du7 / du9 / du11 按设计落到对应链路；旧档里的异常空间数据在恢复时清洗。
+> · **性能**：第一次永恒之前热路径 `tick` 约 **−60%**、`render` 约 **−30%**；七巧板、空间页、
+>   永恒面板减少每帧重复的公式重算、DOM 查询 / 重建 / 写入。
+> · **许可**：项目原创部分由 MIT 改为 [MITNC-1.0（MIT + NO CLAUDE）](LICENSE)；
+>   `break_eternity.js` 仍是 MIT，原版权与许可声明保留在 [`NOTICE.md`](NOTICE.md)。
+
+**这一版做了什么**
+
+1. **空间膨胀正确性**：`^0.5` 改为 `Decimal.pow(gain, 0.5)`，统一走 IP / EP / ST / 七巧板被动的最终收益入口（连续收益先按速率施加再乘 dt，帧率无关）；被动 IP 用 `passiveIpAccrued` / `passiveIpPeakBase` 记账并防复利；du4 免费引擎级接入 DE 自增长与计数频率解锁，du9 覆盖全部数值型虚空升级，du11 的 DE 对数全程走 Decimal，du7 改为 0.1s 固定结算步 + 批量购买；挑战进入 / 退出 / 手动永恒清理账本，恢复存档时白名单清洗并夹紧异常值。
+2. **第一次永恒前的热路径 memo**（新 [`src/memo.js`](src/memo.js)，说明见 [`docs/PRE-ETERNITY-PERF.md`](docs/PRE-ETERNITY-PERF.md)）：`withMemo` 求值作用域 + 按等级持久缓存，包住 `zpeRate` / `darkEnergyRate` / `matterGainOver` / `render`；不改数值、公式、存档字段与导出签名。48h 终态 fixture 实测 `tick(state, 1/60)` 1.51~1.57ms → **0.58~0.68ms**，mock DOM `render` 2.77 → **1.94ms/帧**。
+3. **七巧板 / 空间 / 永恒面板的热路径**：七巧板摆位签名与覆盖率 memo、棋盘不再每帧拆建 SVG；空间挑战 SE 目标按峰值缓存、DOM 写缓存与空闲短路、批量自动购买；永恒面板节点查询一次缓存、常量与里程碑 Map 查表（每帧少约 45 次 `getElementById` / `querySelector`）。
+4. **许可与打包**：根目录 `LICENSE` 换成 MITNC-1.0（`Copyright (c) 2026 dawn-of-star`），新增 `NOTICE.md` 保留 break_eternity.js 的 MIT 声明并加入构建产物；`package.json` 的 `license` 改为 `SEE LICENSE IN LICENSE`，README / package-lock 同步。
+5. **测试与文档**：`tools/consistency.mjs` 新增 8 条 memo 断言，`space-lab` / `tangram-lab` 扩充挑战、du、恢复与 memo 失效用例；新增 `docs/PRE-ETERNITY-PERF.md`，空间 / 七巧板 / 状态文档同步。`npm test` 56 个脚本全绿（72.3s）。
+6. 版本 0.8.8 → 0.8.9。
+
 ## 0.8.8 — 插件桥接加固 + 大数买满不再卡死
 
 > **公告**：两件直接影响玩家的事：
