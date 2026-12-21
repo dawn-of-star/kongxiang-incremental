@@ -33,6 +33,7 @@ import { arrangeDreamPage, getDreamCard, renderDreamPage } from "./dream-ui.js";
 import { bindTangramBoard } from "./tangram/board.js";
 import { setupTabLocks } from "./lock-ui.js";
 import { perfSection } from "./perf.js";
+import { withMemo } from "./memo.js";
 import {
   BASE, DE_MILESTONES, DE_SPAN, DE_UPGRADES, DREAM_UPGRADES, ENGINE_MECH,
   ETERNITY_MILESTONES, INFINITY_ORDER, INFINITY_UPGRADES,
@@ -403,6 +404,11 @@ export function activateTab(name) {
 /** 上一次渲染进日志面板的内容签名（见 render() 里的说明） */
 
 export function render(state) {
+  // ★ 2026-12-18：一次渲染里十来个子渲染器都在读同一份 state 的公式（globalMultiplier /
+  //   zpeRate / darkEnergyRate / effectiveEngineLevel …）⇒ 整次渲染外面套一层 withMemo
+  //   让它们共享同一次求值的结果（见 src/memo.js）。渲染只写 DOM 与 pageUnlocked 打点，
+  //   不改任何喂公式的数值字段 ⇒ 求值期间 state 对公式是只读的。
+  return withMemo(() => {
   // ★ 2026：编排层 —— 每个区块的实现在 `ui-panels.js` / `ui-<panel>.js`
   //   顺序 = 画面刷新顺序；每块只改文本/class，不重建 DOM。
   renderPageUnlockSelfHeal(state);
@@ -429,6 +435,7 @@ export function render(state) {
   perfSection("无限面板", () => renderInfinity(state));
   renderFloatResets(state);
   renderLogPanel(state);
+  });
 }
 
 function applyStaticZones() {

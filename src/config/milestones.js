@@ -18,12 +18,16 @@ export const COLLAPSE_MILESTONES = [
   { at: 8, id: "cm8", desc: "基于游玩时间的全局倍率额外加成（对数）" },         // config.js playTimeBonus
 ];
 
+const COLLAPSE_MILESTONE_BY_ID = new Map(COLLAPSE_MILESTONES.map((m) => [m.id, m]));
 /** 该坍缩里程碑是否已达成（按已大坍缩次数） */
 export function hasCollapse(state, id) {
-  const m = COLLAPSE_MILESTONES.find((x) => x.id === id);
+  const m = COLLAPSE_MILESTONE_BY_ID.get(id);
   if (!m) return false;
   // ★ 数值约定 #3：走 Decimal 比较（`Number(1e400)` = Infinity ✗）
-  return new Decimal(state?.bigCrunchCount ?? 0).gte(m.at);
+  // ★ 2026-12-18：state.bigCrunchCount 通常已是 Decimal（不能假设是 Number）；
+  //   原来每次都 `new Decimal(...)` + `.find` ⇒ 每 tick ~21 次无谓构造。已是 Decimal 就直接比。
+  const bc = state?.bigCrunchCount ?? 0;
+  return (bc instanceof Decimal ? bc : new Decimal(bc)).gte(m.at);
 }
 
 /** ⑤ 相变仪随持有 IP 的倍率（对数 ⇒ 倍增而减缓；封顶防失控） */

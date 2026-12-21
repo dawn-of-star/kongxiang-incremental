@@ -8,6 +8,7 @@ import { tangramEngineBonusLevels } from "../../tangram/bonus.js";
 import { tangramRewardEffects } from "../../tangram/core.js";
 import Decimal from "../../../dist/break_eternity.esm.js";
 import { spaceDu4EngineLevels } from "../../space/core.js";
+import { memoEpoch } from "../../memo.js";
 
 /**
  * config/zpe-engine.js —— ZPE 引擎（价格、等级、五条机制、唯一有效等级入口）
@@ -253,11 +254,18 @@ function saturate(A, lv, knee) {
   return new Decimal(1).add(new Decimal(A).mul(x / (1 + x)));
 }
 
+const _zepmCache = new Map();
 export function zpeEngineProdMult(state) {
   if (!zpeEngineUnlocked(state)) return new Decimal(1);
   const lv = effectiveEngineLevel(state);            // ★ 唯一入口（IC 修饰器可压低 ✓）
+  const key = lv.toString();
+  const hit = _zepmCache.get(key);
+  if (hit !== undefined) return hit;
   // ② 产出倍率 —— 开根形状（增长极慢 ⇒ 天然"实际到顶"）
-  return new Decimal(1).add(lv.pow(0.5).mul(ENGINE_MECH.prod.coeff));
+  const val = new Decimal(1).add(lv.pow(0.5).mul(ENGINE_MECH.prod.coeff));
+  if (_zepmCache.size >= 256) _zepmCache.clear();
+  _zepmCache.set(key, val);
+  return val;
 }
 
 /**
@@ -269,12 +277,21 @@ export function zpeEngineProdMult(state) {
  * ★★ 2025 二次修订：改成**饱和式** `1 + A·x/(1+x)`（见 `ENGINE_MECH` 的说明）——
  *   原来是 `等级 × 1`（线性 ⇒ 真无界 ✗），与"内部机制可以有终点"的主张冲突。
  */
+// ★ 2026-12-18：三处引擎加成都是「**只由有效等级决定**」的纯函数（ENGINE_MECH 是静态常量）
+//   ⇒ 按有效等级持久缓存：同一等级（跨 tick / 跨求值）只算一次 Decimal.pow。
+//   Map 上限 256（超出清空重来）；`effectiveEngineLevel` 的 epoch memo 仍负责合并等级求值本身。
+const _zeabCache = new Map();
 export function zpeEngineAddBonus(state) {
   if (!zpeEngineUnlocked(state)) return new Decimal(0);
   const lv = effectiveEngineLevel(state).toNumber();
-  if (!Number.isFinite(lv) || lv <= 0) return new Decimal(0);
+  const key = String(lv);
+  const hit = _zeabCache.get(key);
+  if (hit !== undefined) return hit;
   // 返回的是「加法项」= 饱和值 − 1（调用方是 `m = m.add(...)`）
-  return saturate(ENGINE_MECH.add.A, lv, ENGINE_MECH.add.knee).sub(1);
+  const val = (Number.isFinite(lv) && lv > 0) ? saturate(ENGINE_MECH.add.A, lv, ENGINE_MECH.add.knee).sub(1) : new Decimal(0);
+  if (_zeabCache.size >= 256) _zeabCache.clear();
+  _zeabCache.set(key, val);
+  return val;
 }
 
 /**
@@ -286,11 +303,18 @@ export function zpeEngineAddBonus(state) {
  *     系数 0.05 由「破∞ → 永恒 = 6 小时」的目标反解得出 ✓
  *     （见 `tools/post-break-engine-lab.mjs` 与两方案对照表）
  */
+const _zembCache = new Map();
 export function zpeEngineMultBonus(state) {
   if (!zpeEngineUnlocked(state)) return new Decimal(1);
   const lv = effectiveEngineLevel(state);            // ★ 唯一入口（IC 修饰器可压低 ✓）
+  const key = lv.toString();
+  const hit = _zembCache.get(key);
+  if (hit !== undefined) return hit;
   // ②b 乘算倍率 —— 开根形状（同 ② 的理由）
-  return new Decimal(1).add(lv.pow(0.5).mul(ENGINE_MECH.mult.coeff));
+  const val = new Decimal(1).add(lv.pow(0.5).mul(ENGINE_MECH.mult.coeff));
+  if (_zembCache.size >= 256) _zembCache.clear();
+  _zembCache.set(key, val);
+  return val;
 }
 
 /**
@@ -314,7 +338,20 @@ export function zpeEngineCountFreqUnlocked(state) {
 // 三条可重复升级
 // ══════════════════════════════════════════════════════════
 
+/**
+ * ★ 2026-12-18：**同一次纯求值内缓存**（理由/边界见 `src/memo.js`）。
+ *   实测每 tick 被调 **96 次**：每次都要走 `zpeEngineLevel` + 七巧板覆盖率 + 挑战奖励 + space du4
+ *   → 再层层进 `tangramEngineBonusLevels` / `tangramAxisParams`（每 tick 共 126 次）
+ *   / `tangramRewardEffects`（105 次）/ `spaceLevel`（327 次）。纯函数、同一 state 同一结果。
+ *   键 = (epoch, state 身份)：`withMemo` 的求值期间 state 不允许被改 ⇒ 身份足够；
+ *   换 state 对象（测试/对照）不会误命中；epoch 0 时不读不写。
+ */
+let _eelEpoch = 0;
+let _eelState = null;
+let _eelVal = null;
 export function effectiveEngineLevel(state) {
+  const ep = memoEpoch();
+  if (ep !== 0 && ep === _eelEpoch && state === _eelState) return _eelVal;
   // ★★★ 2026：**纵轴**（覆盖率 ⇒ 免费 ZPE 引擎等级 10 → 10000）—— 设计稿 §2 已勘定 ✓
   //   ⚠️ 走 log 插值 + knee 饱和 ⇒ 有极强软上限（`PROGRESSION.md` §4.5）✓
   const base = zpeEngineLevel(state).max(0);
@@ -323,8 +360,10 @@ export function effectiveEngineLevel(state) {
   // ★★★ 2026（用户：「七巧板的加成还没实装？」）—— **挑战奖励**的免费引擎级也要进公式 ✓
   //   原来它只在面板显示（显示 ≠ 实发 ✗）；现在两条来源**相加**：覆盖率 + 挑战奖励 ✓
   const rewardBonus = tangramRewardEffects(state?.tangramCleared).freeZpeEngineLevels ?? 0;
-  return base.add(covBonus.max(0)).add(Math.max(0, rewardBonus))
+  const val = base.add(covBonus.max(0)).add(Math.max(0, rewardBonus))
     .add(spaceDu4EngineLevels(state));
+  if (ep !== 0) { _eelEpoch = ep; _eelState = state; _eelVal = val; }
+  return val;
 }
 
 // ══════════════════════════════════════════════════════════

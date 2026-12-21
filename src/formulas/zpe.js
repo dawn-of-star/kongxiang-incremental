@@ -12,8 +12,15 @@ import Decimal from "../../dist/break_eternity.esm.js";
 import { tangramRewardEffects } from "../tangram/core.js";   // ★ 2026-10-22：前两组清满 ⇒ neko 指数作用于 ZPE ✓
 import { nekoGlobalExponent } from "../config/neko.js";
 import { spaceDu9Mult } from "../space/core.js";
+import { memoEpoch, withMemo } from "../memo.js";
 
+/** ★ 2026-12-18：同一次纯求值内缓存（每 tick 调 16 次，每次都要做 Decimal.pow 等；见 src/memo.js） */
+let _zmEpoch = 0;
+let _zmState = null;
+let _zmVal = null;
 export function zpeMultiplier(state) {
+  const ep = memoEpoch();
+  if (ep !== 0 && ep === _zmEpoch && state === _zmState) return _zmVal;
   const z = state.zpe.gt(0) ? state.zpe : D(0);
   // ★ 2025：① 不再抬指数（旧的  已删除；指数恒为 ZPE_EXPONENT ✓）
   const exp = ZPE_EXPONENT;
@@ -84,6 +91,7 @@ export function zpeMultiplier(state) {
   if (zpeEngineCountFreqUnlocked(state)) {
     m = m.mul(countFreqAddTerm(state));
   }
+  if (ep !== 0) { _zmEpoch = ep; _zmState = state; _zmVal = m; }
   return m;
 }
 
@@ -199,12 +207,17 @@ export function effectiveTraps(state) {
  *     tick 里传**本片的 `P0`**（此刻 `state.resources.particle` 还是旧值）。
  */
 export function zpeRate(state) {
+  // ★ 2026-12-18：一次 zpeRate 内部重复调 zpeMultiplier / globalMultiplier / effectiveEngineLevel 等；
+  //   整个函数只读 state ⇒ 用一次 withMemo 求值作用域共享结果（边界见 src/memo.js）。
+  return withMemo(() => {
   let prodMult = hasVoid(state, "v6") ? zpeMultiplier(state) : D(1);
   if (state.zpeFixedMultiplier) prodMult = prodMult.mul(state.zpeFixedMultiplier);
+  // ≥ 同一个纯函数调两次 ⇒ 先取一次再复用（数值完全相同；memo 已命中时这只是少一层调用）
+  const gm = globalMultiplier(state);
   const out = effectiveTraps(state)
-    .mul(globalMultiplier(state))
+    .mul(gm)
     // ★ 方案 1：全局加成再进一次（见上方说明）
-    .mul(globalMultiplier(state))
+    .mul(gm)
     .mul(zpeBaseMultiplier(state))
     .mul(prodMult)
     // ★ ZPE 引擎 ②：按**引擎等级**大幅提速 ZPE 产出（`(1 + 0.1×等级)²`）。
@@ -222,6 +235,7 @@ export function zpeRate(state) {
   if (!rw.nekoExponentOnZpe) return out;
   const exp = nekoGlobalExponent(state);
   return exp === 1 ? out : out.pow(exp);
+  });
 }
 
 /**

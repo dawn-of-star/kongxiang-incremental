@@ -45,6 +45,7 @@
 | 文档 | 状态 | 说明 |
 |---|---|---|
 | **[ARCHITECTURE.md](ARCHITECTURE.md)** | ✅ 权威 | ★ **模块分层 / 目录职责 / 结构预算 / 维护性评分**（2026 模块化后的唯一结构依据） |
+| **[PRE-ETERNITY-PERF.md](PRE-ETERNITY-PERF.md)** | ✅ 权威（2026-12-18） | ★ **第一次永恒之前的热路径 memo**：`src/memo.js` 的 `withMemo` 求值作用域、按等级持久缓存、不变量、实测与断言 |
 | **[CONFIG-FACTS.md](CONFIG-FACTS.md)** | ✅ 权威（**机器生成**） | ★ **所有计数/常量的唯一出处** —— 由 `tools/config-facts.mjs` 生成并校验，与代码不同步会**测试失败** ✓ |
 | **ZONES.md** | ✅ 权威 | 乘区归属（**改乘区必看**）。计数见 `CONFIG-FACTS.md` |
 | **[BONUS-POSITIONS.md](BONUS-POSITIONS.md)** | ✅ 权威 | ★ **全增益落点总表（a区 / b区 / c区 / 斜率）** + 中期为什么进不了指数区；加中期增益前必看 |

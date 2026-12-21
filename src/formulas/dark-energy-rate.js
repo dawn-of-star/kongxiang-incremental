@@ -11,6 +11,7 @@ import { globalMultiplier } from "./global.js";
 import { hasDe } from "../state.js";
 import { tangramRewardEffects } from "../tangram/core.js";
 import { zpeRate } from "./zpe.js";
+import { withMemo } from "../memo.js";
 
 export function effectiveDarkEnergyGain(state) {
   let g = darkEnergyGainPerConversion(state);
@@ -40,6 +41,9 @@ export function effectiveDarkEnergyGain(state) {
  *     数学结论见 tools/de-milestone-model.mjs：峰值在 DE≈1e4.5，**不会失控**。
  */
 export function darkEnergyRate(state) {
+  // ★ 2026-12-18：整个函数只读 state ⇒ 一次 withMemo 内 zpeRate / globalMultiplier /
+  //   darkEnergyMultiplier / engineBonusMult 等重算结果共享（见 src/memo.js）。
+  return withMemo(() => {
   if (!state.phaseTransmuterUnlocked) return D(0);
   const r = zpeRate(state).div(BASE.darkEnergyThreshold).mul(effectiveDarkEnergyGain(state));
   // ⚠️ 2026：暗物质的落点**不在这里**。
@@ -50,6 +54,7 @@ export function darkEnergyRate(state) {
     return r.mul(D(1).add(D(INFINITY_UPGRADES.ipToTransmuter.perIp).mul(state.infinityPoints ?? 0)));
   }
   return r;
+  });
 }
 
 // ══════════════════════════════════════════════════════════

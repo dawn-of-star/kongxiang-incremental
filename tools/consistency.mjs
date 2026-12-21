@@ -77,6 +77,10 @@ import { breakInfinity, buyDeUpgrade, buyDreamUpgrade, buyRepeatable, buyTrap, b
   buyDeUpgradeMax } from "../src/engine.js";
 // ★★★ 2025：em7 的详情文案要 `sci`（统一科学计数法）✓
 import { fmt, sci } from "../src/format.js";
+// ★★★ 2026-12-18：永恒前公式 memo 断言（同一 epoch 命中 == 外部无缓存直算；见文件末尾）
+import { withMemo, memoEpoch } from "../src/memo.js";
+import { zpeMultiplier, darkEnergyMultiplier, countFreqAddTerm } from "../src/formulas.js";
+import { engineBonusMult, effectiveEngineLevel, zpeEngineMultBonus, zpeEngineAddBonus, zpeEngineProdMult, dreamUpgradeEffects, effectiveDarkEnergyLog10Of, COLLAPSE_MILESTONES, ENGINE_MECH, hasCollapse } from "../src/config.js";
 
 const D = (v) => new Decimal(v);
 const pad = (s, n) => String(s).padEnd(n);
@@ -1417,6 +1421,154 @@ console.log();
     priceFail++;
   }
   console.log();
+}
+
+// ══════════════════════════════════════════════════════════
+// ★★★ 2026-12-18：永恒前热路径「同一次纯求值 memo」回归断言
+// ══════════════════════════════════════════════════════════
+// 机制见 src/memo.js。这里只锁两件事：
+//   ① 缓存命中路径的值 == 外部无缓存直算（逐位相同）；
+//   ② state 一改，下一次 withMemo 自动换 epoch ⇒ 绝不读到旧值。
+{
+  let mPass = 0, mFail = 0;
+  const mcheck = (label, ok, detail) => {
+    console.log(`  ${ok ? "✅" : "❌"} ${label}  ${detail}`);
+    if (ok) mPass++; else mFail++;
+  };
+  console.log("=".repeat(80));
+  console.log("  ★ 2026-12-18：永恒前热路径 memo（withMemo / 引擎加成 / 里程碑）");
+  console.log("=".repeat(80));
+
+  // ① 作用域：嵌套共享 epoch；退出后 epoch=0（所有缓存都绕过 ⇒ 外部调用不变）
+  const seq = [];
+  withMemo(() => { seq.push(memoEpoch()); withMemo(() => seq.push(memoEpoch())); seq.push(memoEpoch()); });
+  seq.push(memoEpoch());
+  mcheck("memo 作用域：嵌套共享 epoch、退出归 0（外部不缓存）",
+    seq[0] !== 0 && seq[0] === seq[1] && seq[1] === seq[2] && seq[3] === 0,
+    `epoch 序列 ${seq.join(" → ")}`);
+
+  // 一份接近 48h 贪心仿真终态的「永恒前」状态（触发所有重分支：引擎/虚空/梦想/DE/量子）
+  const rich = () => {
+    const s = newState();
+    s.brokenInfinity = true; s.thresholdFlatBought = true; s.phaseTransmuterUnlocked = true;
+    s.zpeEngineUnlocked = true; s.zpeEngineLevel = D(975);
+    for (const k of Object.keys(s.voidUpgrades)) s.voidUpgrades[k] = true;
+    for (const k of Object.keys(s.zpeMilestones)) s.zpeMilestones[k] = true;
+    for (const k of Object.keys(s.quantumMilestones)) s.quantumMilestones[k] = true;
+    Object.assign(s.deMilestones, { dm0: true, dm1: true, dm2: true, dm3: true, dm4: true, dm4b: true, dm5: true });
+    for (const d of DREAM_UPGRADES) s.dreamUpgrades[d.id] = true;     // newState 默认是空表（无键）
+    s.dreamUpgradeLevels.offlineCap = 4;
+    s.levels.particleBoost = D(500); s.levels.matterBoost = D(300); s.levels.entropyCoeff = D(200);
+    Object.assign(s.deUpgradeLevels, { dreamAnnihilation: D(10), phaseShift: D(1389), vacuumAccel: D(180), deGainBase: D(12752), convOutput: D(12057) });
+    s.quantum = D(4); s.quantumPairs = D(0); s.quantumPairsTotal = D(2032); s.bigCrunchCount = D(76212);
+    s.darkEnergy = D("1.4571679282389538e3629"); s.darkEnergyTotal = D("8.145098967596926e3631");
+    s.resources.matter = D("3.5733257820116746e3495");
+    s.resources.particle = D("1e1000"); s.resources.entropy = D("1e100"); s.resources.traps = D("1e6");
+    s.zpe = D("1e500"); s.zpeTotal = D("1e500");
+    s.infinityPoints = D("8.485163220268035e265"); s.infinityElapsed = 2; s.runElapsed = 2;
+    s.ipTimeBought = true; s.ipToZpeBought = true; s.ipToTransmuterBought = true; s.ipDoubleLevel = D(54);
+    s.spanDeBase = D("5.095763277160023e127"); s.dreamPoints = D(12);
+    s.tangramCleared = [0, 0, 0, 0, 0, 0]; s.tangramPlaced = {}; s.playTimeMs = 3600 * 1000;
+    return s;
+  };
+  const st = rich();
+  const fns = [
+    ["zpeMultiplier", zpeMultiplier], ["darkEnergyMultiplier", darkEnergyMultiplier],
+    ["globalMultiplier", globalMultiplier], ["countFreqAddTerm", countFreqAddTerm],
+    ["effectiveEngineLevel", effectiveEngineLevel], ["engineBonusMult", engineBonusMult],
+    ["zpeEngineMultBonus", zpeEngineMultBonus], ["zpeEngineAddBonus", zpeEngineAddBonus],
+    ["zpeEngineProdMult", zpeEngineProdMult], ["zpeRate", zpeRate], ["darkEnergyRate", darkEnergyRate],
+    ["entropyRate", entropyRate], ["matterRateOver", (s) => matterRateOver(s, 1 / 60)],
+  ];
+  const badMemo = [];
+  let sameMemo = 0;
+  for (const [name, fn] of fns) {
+    const ref = String(fn(st));                       // 外部：epoch=0 ⇒ 无缓存直算
+    let a, b, ep;
+    ep = withMemo(() => { a = fn(st); b = fn(st); return memoEpoch(); });
+    if (ep !== 0 && String(a) === ref && String(b) === ref) sameMemo++;
+    else badMemo.push(`${name}${ep === 0 ? "(epoch=0)" : ""}`);
+  }
+  mcheck("热路径纯函数：withMemo 内（含缓存命中）== 外部无缓存直算（逐位相同）",
+    badMemo.length === 0,
+    badMemo.length ? `不一致：${badMemo.join("、")}` : `${sameMemo}/${fns.length} 个函数一致 ✓`);
+
+  // ② state 改变 ⇒ 旧 epoch 自动作废（不会返回上一份 state 的结果）
+  const gm0 = withMemo(() => String(globalMultiplier(st)));
+  const zm0 = withMemo(() => String(zpeMultiplier(st)));
+  st.dreamPoints = st.dreamPoints.add(7);
+  st.zpeFixedMultiplier = D(2);            // zpe 的幂在小指数下 ×10 可能被 Decimal 精度吃掉 ⇒ 用确保改变结果的乘法器
+  const gm1 = withMemo(() => String(globalMultiplier(st)));
+  const zm1 = withMemo(() => String(zpeMultiplier(st)));
+  mcheck("state 一改，新 withMemo 自动换 epoch（旧缓存不命中）",
+    gm1 !== gm0 && gm1 === String(globalMultiplier(st)) && zm1 !== zm0 && zm1 === String(zpeMultiplier(st)),
+    `globalMult ${gm0.slice(0, 16)} → ${gm1.slice(0, 16)}｜zpeMult ${zm0.slice(0, 16)} → ${zm1.slice(0, 16)}`);
+
+  // ③ 持久缓存（engineBonusMult / 引擎三加成）：只依赖等级 ⇒ 等级一变必须跟着变、且 == 按新等级直算
+  const ebmBad = [];
+  const baseLv = Math.max(1, Number(ZPE_ENGINE.bonusBaseLevel ?? 1) || 1);
+  for (const lv of [0, 1, 2, 10, 975, 1990, 2000, 2500]) {
+    st.zpeEngineLevel = D(lv);
+    const expect = lv <= baseLv ? "1" : String(zpeEngineTotalCost(0, lv).div(zpeEngineTotalCost(0, baseLv)));
+    if (String(engineBonusMult(st)) !== expect) ebmBad.push(`Lv${lv}`);
+  }
+  mcheck("engineBonusMult（持久等级缓存）== zpeEngineTotalCost(0,lv)/分母（含 Lv975/1990/2000/2500）",
+    ebmBad.length === 0, ebmBad.length ? `不一致：${ebmBad.join("、")}` : "8 个等级全部一致 ✓");
+
+  st.zpeEngineLevel = D(1990);
+  const mb1990 = withMemo(() => String(zpeEngineMultBonus(st)));
+  const lv1990 = effectiveEngineLevel(st);
+  const exp1990 = String(D(1).add(lv1990.pow(0.5).mul(ENGINE_MECH.mult.coeff)));
+  const pm1990 = withMemo(() => String(zpeEngineProdMult(st)));
+  const expP1990 = String(D(1).add(lv1990.pow(0.5).mul(ENGINE_MECH.prod.coeff)));
+  const ab1990 = withMemo(() => String(zpeEngineAddBonus(st)));
+  const x1990 = Math.max(0, lv1990.toNumber()) / ENGINE_MECH.add.knee;
+  const expA1990 = String(D(1).add(D(ENGINE_MECH.add.A).mul(x1990 / (1 + x1990))).sub(1));
+  st.zpeEngineLevel = D(50);
+  const mb50 = withMemo(() => String(zpeEngineMultBonus(st)));
+  const lv50 = effectiveEngineLevel(st);
+  const exp50 = String(D(1).add(lv50.pow(0.5).mul(ENGINE_MECH.mult.coeff)));
+  mcheck("引擎三加成：换等级（1990 → 50）缓存跟着换，且 == 按有效等级直算",
+    mb1990 === exp1990 && mb50 !== mb1990 && mb50 === exp50 && pm1990 === expP1990 && ab1990 === expA1990,
+    `乘算 Lv1990 ${mb1990.slice(0, 18)} / Lv50 ${mb50.slice(0, 18)}｜产出 ✓｜加法 ✓`);
+
+  // ④ 里程碑：hasCollapse 改 Map + 不再每次 new Decimal ⇒ 结果必须与旧参考实现逐条一致
+  const hcBad = [];
+  for (const v of [0, 1, 2, 3, 8, 9, 100]) {
+    const sx = newState(); sx.bigCrunchCount = D(v);
+    for (const m of COLLAPSE_MILESTONES) {
+      const ref = new Decimal(sx.bigCrunchCount).gte(m.at);       // 旧实现
+      if (hasCollapse(sx, m.id) !== ref) hcBad.push(`${v}/${m.id}`);
+    }
+    const sn = newState(); sn.bigCrunchCount = v;                  // 非 Decimal 也要对
+    if (hasCollapse(sn, "cm2") !== (v >= 2)) hcBad.push(`${v}/number`);
+  }
+  mcheck("hasCollapse（Map 查表 + 直接比较 Decimal）== 旧参考语义（含 number 输入）",
+    hcBad.length === 0, hcBad.length ? `不一致：${hcBad.join("、")}` : "7 档 × 8 里程碑 + 非 Decimal 输入全部一致 ✓");
+
+  // ⑤ effectiveDarkEnergyLog10Of 的可选预计算 log10 参数：传与不传逐位一致
+  const dlBad = [];
+  for (const t of ["0", "1e10", "1e100", "1e308.25", "1e308.26", "1e500", "1e5000", "1e1e8"]) {
+    const d = D(t);
+    const a = effectiveDarkEnergyLog10Of(d);
+    const b = effectiveDarkEnergyLog10Of(d, d.log10().toNumber());
+    if (!Object.is(a, b)) dlBad.push(t);
+  }
+  mcheck("effectiveDarkEnergyLog10Of：预计算 log10 参数 == 原路径（逐位一致）",
+    dlBad.length === 0, dlBad.length ? `不一致：${dlBad.join("、")}` : "8 个量级（含 0 与超 1e308.25 knee）一致 ✓");
+
+  // ⑥ dreamUpgradeEffects：同一 epoch 缓存命中；改 state 后必须重新汇总
+  let du0, dup0;
+  withMemo(() => { du0 = dreamUpgradeEffects(st); dup0 = dreamUpgradeEffects(st); });
+  st.dreamUpgrades.autoPhase = false;
+  const du1 = withMemo(() => dreamUpgradeEffects(st));
+  mcheck("dreamUpgradeEffects：同 epoch 缓存命中；改 state 后重新汇总",
+    du0 === dup0 && du0.autoBuyDe.includes("phaseShift") && !du1.autoBuyDe.includes("phaseShift"),
+    `autoPhase 改前含 phaseShift=${du0.autoBuyDe.includes("phaseShift")}｜改后=${du1.autoBuyDe.includes("phaseShift")} ✓`);
+
+  console.log("=".repeat(80));
+  console.log();
+  pricePass += mPass; priceFail += mFail;
 }
 
 console.log("=".repeat(80));

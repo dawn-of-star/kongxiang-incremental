@@ -516,6 +516,38 @@
   降级为旧起点下的敏感度示例；目标重定为 1e3600，从当前档还差约 101.5 万 IP 阶
   （见 `docs/SPACE-EXPANSION-FINAL.md` §2.7）。
 
+### ★★★ 2026-12-18 · 第一次永恒之前：热路径 memo（同类纯公式不再重算 N 遍）
+
+**不改任何数值/公式/存档字段/导出签名**，只把「同一次求值里反复重算的同一个纯函数」合并：
+
+```
+新增 src/memo.js：withMemo(fn) 求值作用域（epoch）；memoEpoch()===0 时所有缓存绕过
+  ⇒ 外部直算逐位不变；state 一改，下一次 withMemo 自动是新 epoch（无需手动失效）
+包在：zpeRate / darkEnergyRate / matterGainOver / render（整次渲染）
+缓存：zpeMultiplier / darkEnergyMultiplier / globalMultiplier / countFreqAddTerm /
+      effectiveEngineLevel / dreamUpgradeEffects（同 epoch 命中）
+持久（纯等级键，Map≤256）：engineBonusMult、zpeEngineAddBonus、zpeEngineMultBonus、
+      zpeEngineProdMult、hasCollapse（Map 查表且 Decimal 不再每次 new）、
+      effectiveDarkEnergyLog10Of 可选预计算 log10（少一次大数 log10）
+```
+
+**实测**（48h 贪心仿真永恒前终态 fixture，Node，同一台机器）
+
+| | 改前 | 改后 |
+|---|---:|---:|
+| `tick(state, 1/60)` 平均（300 tick） | 1.51 ~ 1.57 ms | **0.58 ~ 0.68 ms（约 −60%）** |
+| `render(state)`（render-profile，mock DOM） | 2.77 ms/帧 | **1.94 ms/帧（约 −30%）** |
+
+V8 coverage（改前每 tick）：`effectiveEngineLevel` 96 次、`tangramAxisParams` 126 次、
+`tangramRewardEffects` 105 次、`zpeEngineTotalCost` 72 次、`zpeEngineMultBonus` 55 次、
+`engineBonusMult` 36 次、`countFreqAddTerm` 29 次 —— 它们都是只读 state 的纯函数。
+
+**断言**：`tools/consistency.mjs` 末尾新增「永恒前热路径 memo」8 条
+（13 个纯函数 withMemo 内 == 外部无缓存直算逐位相同；state 改变后 epoch 作废；
+engineBonusMult 8 个等级 == 直算；引擎三加成换等级后缓存跟着换；hasCollapse 对照旧实现；
+effectiveDarkEnergyLog10Of 预计算参数逐位一致；dreamUpgradeEffects 同 epoch 命中且改 state 后重算）。
+文档：`docs/PRE-ETERNITY-PERF.md`（机制 / 不变量 / 别做什么）。
+
 ## 0.7.4
 
 > **修复批**：七巧板的**交互**（点选、重叠、旋转绕自身中心、确认完成按钮）和**存档字段**

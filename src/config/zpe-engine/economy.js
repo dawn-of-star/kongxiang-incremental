@@ -7,13 +7,31 @@
 import { ZPE_ENGINE, zpeEngineLevel, zpeEngineUnlocked } from "./config.js";
 import Decimal from "../../../dist/break_eternity.esm.js";
 
+/**
+ * ★ 2026-12-18：**按（纯数字）等级缓存**。
+ *   实测每 tick 调 36 次，每次重算两遍 `zpeEngineTotalCost`（内含 Decimal.pow）
+ *   ⇒ 这是 `geo` 在 CPU profile 里排第一的直接原因。
+ *   返回值**只依赖** `state.zpeEngineLevel` 与 `ZPE_ENGINE` 的定价常量（全局静态）：
+ *   与 state 的其它字段无关 ⇒ 可以跨 tick / 跨求值复用，不需要 epoch。
+ *   返回值是不可变 Decimal；Map 上限 256（超过就清空重来，防极端连点无界增长）。
+ *   注：若在控制台/测试里改动 ZPE_ENGINE 的定价常量，需重启或清这个 Map（现无此用法）。
+ */
+const _ebmCache = new Map();
 export function engineBonusMult(state) {
   const lv = Math.max(0, Number(state?.zpeEngineLevel ?? 0) || 0);
+  const hit = _ebmCache.get(lv);
+  if (hit !== undefined) return hit;
   const base = Math.max(1, Number(ZPE_ENGINE.bonusBaseLevel ?? 1) || 1);
-  if (lv <= base) return new Decimal(1);           // 低于基准级 ⇒ 恒 1（零回归 ✓）
-  const denom = zpeEngineTotalCost(0, base);
-  if (!denom.gt(0)) return new Decimal(1);
-  return zpeEngineTotalCost(0, lv).div(denom);
+  let val;
+  if (lv <= base) {
+    val = new Decimal(1);                          // 低于基准级 ⇒ 恒 1（零回归 ✓）
+  } else {
+    const denom = zpeEngineTotalCost(0, base);
+    val = denom.gt(0) ? zpeEngineTotalCost(0, lv).div(denom) : new Decimal(1);
+  }
+  if (_ebmCache.size >= 256) _ebmCache.clear();
+  _ebmCache.set(lv, val);
+  return val;
 }
 
 /**

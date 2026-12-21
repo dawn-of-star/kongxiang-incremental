@@ -11,6 +11,7 @@ import { globalMultiplier } from "./global.js";
 import { particleTimeBoost } from "./quantum.js";
 import { zpeMultiplier } from "./zpe.js";
 import Decimal from "../../dist/break_eternity.esm.js";
+import { withMemo } from "../memo.js";
 export function matterCoeff(state, particleCount = undefined) {
   const P = particleCount === undefined
     ? (state.resources?.particle ?? null)
@@ -81,6 +82,7 @@ export function matterRate(state) {
  * ⚠️ 纯函数：不写 state。调用方负责把返回值写回。
  */
 export function matterGainOver(state, dt) {
+  return withMemo(() => {
   const step = Number(dt);
   const P0 = state.resources.particle;
   if (!(step > 0) || !Number.isFinite(step)) {
@@ -108,6 +110,7 @@ export function matterGainOver(state, dt) {
   //   ★ 旧「量子 → 指数成长速率 R」的 M·R·ln10 项已删除，见 docs/R-REPLACEMENT.md。
   const matterGain = k.mul(P0.mul(step).add(c.mul((step * step) / 2)));
   return { P0, eGain, entropy, particleGain, matterGain, rate: matterGain.div(step) };
+  });
 }
 
 /** 诊断/测试用：按给定 dt **预测下一步**的物质速率（与 `tick` 同一个步进函数）。 */

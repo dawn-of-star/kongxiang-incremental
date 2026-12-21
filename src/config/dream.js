@@ -10,6 +10,7 @@ import { BASE } from "./base.js";
 import { REPEATABLE } from "./upgrades.js";
 import { DE_UPGRADES, deGainBaseEffectMult } from "./dark-energy.js";
 import { ZONE_OF } from "./zones.js";
+import { memoEpoch } from "../memo.js";
 
 export const DREAM_UPGRADES = [
   {
@@ -152,7 +153,13 @@ export const DREAM_BY_ID = Object.fromEntries(DREAM_UPGRADES.map((d) => [d.id, d
  *
  * 统一原则：**任何派生值都从唯一数据源算，不抄。**
  */
+// ★ 2026-12-18：同一次纯求值内缓存（每 tick 进 8 次、每次扫全表 DREAM_UPGRADES；调用方均只读字段）
+let _dueEpoch = 0;
+let _dueState = null;
+let _dueVal = null;
 export function dreamUpgradeEffects(state) {
+  const ep = memoEpoch();
+  if (ep !== 0 && ep === _dueEpoch && state === _dueState) return _dueVal;
   const s = state ?? {};
   const out = {
     phaseShiftCostMult: DE_UPGRADES.phaseShift.costMult,
@@ -175,6 +182,7 @@ export function dreamUpgradeEffects(state) {
       out.offlineCapBonus += dreamUpgradeLevelOf(s, d.id) * (d.hoursPerLevel ?? 0) * 3600;
     }
   }
+  if (ep !== 0) { _dueEpoch = ep; _dueState = state; _dueVal = out; }
   return out;
 }
 

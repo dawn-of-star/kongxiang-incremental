@@ -287,10 +287,15 @@ export const DE_AUTO = { buyPerSecond: 1e6 };
  * 传入的是**任意暗能量值**（余额或累计总量），返回用于“效果侧”的 log10。
  * 超过 knee 后渐近到 knee+span；这只压效果，不压 DE 的产出/自增长。
  */
-export function effectiveDarkEnergyLog10Of(value) {
+/**
+ * ★ 2026-12-18：`precomputedLog10` 可选 —— 调用方（darkEnergyMultiplier）已经算过同一个
+ *   `de.log10()` 时直接传进来，省掉一次大数 log10（每 tick 18 次调用）。
+ *   不传时行为与原来**逐位相同**（其它调用方零改动）。
+ */
+export function effectiveDarkEnergyLog10Of(value, precomputedLog10 = undefined) {
   const de = value instanceof Decimal ? value : new Decimal(value ?? 0);
   if (de.lte(0)) return 0;
-  const dlg = de.log10().toNumber();
+  const dlg = precomputedLog10 !== undefined ? precomputedLog10 : de.log10().toNumber();
   const { kneeLog10: knee, span } = DE_EFF_CAP;
   if (!Number.isFinite(dlg)) return knee + span;
   if (dlg <= knee) return dlg;

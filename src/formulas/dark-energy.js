@@ -9,8 +9,18 @@ import { spaceDeEffectiveLog10 } from "../space/core.js";
 import { D } from "./core.js";
 import { deLevelOf, hasDe } from "../state.js";
 import Decimal from "../../dist/break_eternity.esm.js";
+import { memoEpoch } from "../memo.js";
 
+/**
+ * ★ 2026-12-18：同一次纯求值内缓存（每 tick 调 17 次；每次含 Decimal log10/pow。
+ *   `withMemo` 作用域内 state 只读 ⇒ 按 (epoch, state 身份) 缓存；epoch 0 不读不写。见 src/memo.js）
+ */
+let _demEpoch = 0;
+let _demState = null;
+let _demVal = null;
 export function darkEnergyMultiplier(state) {
+  const ep = memoEpoch();
+  if (ep !== 0 && ep === _demEpoch && state === _demState) return _demVal;
   // ⚠️ 用 **darkEnergyTotal（历史总量）**，不是 darkEnergy（当前余额）。
   //
   // 踩过（用户报告：「买凝聚斜率后 1熵=N粒子 反而变小」）：
@@ -35,7 +45,8 @@ export function darkEnergyMultiplier(state) {
   // ★ 全程 Decimal：DE 的 log10 本身可以超过 Number.MAX_VALUE（如 10^(10^309)），
   //   转 Number 会变 Infinity，导致 du11 的下限分支被静默跳过。
   const rawLog10 = de.gt(0) ? de.log10() : D(0);
-  const cappedLog10 = effectiveDarkEnergyLog10Of(de);
+  // 已有 rawLog10 ⇒ 把它的 Number 形态传进去，不再让 effectiveDarkEnergyLog10Of 重算一次 log10
+  const cappedLog10 = effectiveDarkEnergyLog10Of(de, rawLog10.toNumber());
   const effLog10 = spaceDeEffectiveLog10(state, rawLog10, cappedLog10);
   const x = D(effLog10).mul(3.321928094887362);   // log2(10^L) = L·log2(10)
   const coeff = Decimal.min(D(0.1).add(x.div(20).mul(0.15)), D(0.25));
@@ -58,7 +69,9 @@ export function darkEnergyMultiplier(state) {
   //   环增益验算见 `tools/zpe-engine-lab.mjs`：因为 `暗能量倍率 ∝ log2(暗能量)`（对数 ✓），
   //   所以 `∂ln(DE倍率)/∂ln(DE)` 极小 ⇒ 整环增益 ≈ 1e-3 量级 ⇒ **安全** ✓
   //   ⚠️ 但引擎等级不设上限时它会跟着 2^等级 一起膨胀 ⇒ **上限权在用户手里**（设计稿保留 ✓）
-  return base.mul(accel).mul(zpeEngineMultBonus(state));
+  const val = base.mul(accel).mul(zpeEngineMultBonus(state));
+  if (ep !== 0) { _demEpoch = ep; _demState = state; _demVal = val; }
+  return val;
 }
 
 /** 每转换一次得到多少暗能量 */

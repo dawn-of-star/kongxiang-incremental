@@ -12,8 +12,19 @@ import { tangramCountFreqMult } from "../tangram/bonus.js";
 import { rewardCountFreqMult } from "../tangram/reward.js";
 import { spaceDu6Mult } from "../space/core.js";
 import Decimal from "../../dist/break_eternity.esm.js";
+import { memoEpoch } from "../memo.js";
 
+/**
+ * ★ 2026-12-18：`countFreqAddTerm` 每 tick 调 29 次、每次约 8 个 Decimal 运算
+ *   ⇒ CPU profile 里它自己排到「Decimal 开销」第 2。同一次纯求值里结果不变，
+ *   按 (epoch, state 身份) 缓存；epoch 0 不读不写（见 `src/memo.js`）。
+ */
+let _cfaEpoch = 0;
+let _cfaState = null;
+let _cfaVal = null;
 export function countFreqAddTerm(state) {
+  const ep = memoEpoch();
+  if (ep !== 0 && ep === _cfaEpoch && state === _cfaState) return _cfaVal;
   let extra = D(1);
   for (const cfg of Object.values(REPEATABLE)) {
     if (cfg.kind !== "countFreqAdd") continue;
@@ -24,7 +35,9 @@ export function countFreqAddTerm(state) {
   // ★★★ 2026：**斜轴**（覆盖率 ⇒ 计数频率每级系数 0.05 → 50）✓
   extra = D(1).add(extra.sub(1).mul(tangramCountFreqMult(state)));
   extra = D(1).add(extra.sub(1).mul(rewardCountFreqMult(state)));   // ★ 2026：d5 全清 ⇒ ×5 ✓
-  return extra.mul(spaceDu6Mult(state));
+  const val = extra.mul(spaceDu6Mult(state));
+  if (ep !== 0) { _cfaEpoch = ep; _cfaState = state; _cfaVal = val; }
+  return val;
 }
 
 /**
@@ -39,7 +52,12 @@ export function countFreqAddTerm(state) {
  * ★ 原稿的 bug：算了 `dreamCoefficient` 但下面硬编码 0.02，导致 v4 完全无效。
  *   这里真的用它。
  */
+let _gmEpoch = 0;
+let _gmState = null;
+let _gmVal = null;
 export function globalMultiplier(state) {
+  const ep = memoEpoch();
+  if (ep !== 0 && ep === _gmEpoch && state === _gmState) return _gmVal;
   const dp = state.dreamPoints;
   const base = D(1).add(dp.mul(dreamCoefficient(state)));
   const total = base
@@ -51,7 +69,9 @@ export function globalMultiplier(state) {
   //   · 幂运算必须走 `Decimal.pow`（`Math.pow` 在 1e308 量级会 Infinity ⇒ 本项目踩过 ✓）
   //   · 安全余量已论证（NEKO.md §7）：环增益 0.7263 → 0.7423，仍 < 1 ✓
   const nekoExp = nekoGlobalExponent(state);
-  return nekoExp === 1 ? total : Decimal.pow(total, nekoExp);
+  const val = nekoExp === 1 ? total : Decimal.pow(total, nekoExp);
+  if (ep !== 0) { _gmEpoch = ep; _gmState = state; _gmVal = val; }
+  return val;
   // ⚠️ 量子**不在这里**。
   //
   //   曾经把它放进 globalMultiplier（想让它「更全面」），但那是**最爆炸的乘区**：
