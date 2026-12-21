@@ -47,7 +47,7 @@
 >
 > **本项目的大多数代码由 AI 开发**，人工主要负责提出需求、验证与调整。
 >
-> 本项目并非 AD 的官方续作或衍生作品，与 AD 原作者（Hevipelle 及 IvarK 等贡献者）**无任何隶属或授权关系**；AD 的一切著作权归其原作者所有。本项目遵循 MIT 许可，如原作者认为本项目存在不当之处，请联系后我会立即处理。
+> 本项目并非 AD 的官方续作或衍生作品，与 AD 原作者（Hevipelle 及 IvarK 等贡献者）**无任何隶属或授权关系**；AD 的一切著作权归其原作者所有。本项目自身采用 [MITNC-1.0（MIT + NO CLAUDE）](LICENSE) 源码可用许可；第三方组件（如 break_eternity.js）仍遵循各自原有 MIT 许可，详见 [`NOTICE.md`](NOTICE.md)。如原作者认为本项目存在不当之处，请联系后我会立即处理。
 >
 > **网络说明**：本仓库的代码与 Release 都托管在 GitHub。GitHub 的访问在全球范围内都可能出现波动——
 > 拉取代码超时、`raw.githubusercontent.com` 打不开、Release 下载中断，都**不代表仓库或产物损坏**；
@@ -599,4 +599,18 @@ R_eff = R(q) · 2^(−(L − 25)/100)        （L ≤ 25 时恒为 1，所以 e2
 作者 Patashu。它能把数字表示到 `10^^1e308`。
 
 **需要更新时优先更新它**，然后把 `dist/` 里的文件整体替换掉。
-`LICENSE` 是它的，保留是 MIT 的要求。
+break_eternity.js 仍按 **MIT** 分发，原始版权与许可声明完整保留在 [`NOTICE.md`](NOTICE.md)；根目录 [`LICENSE`](LICENSE) 的 MITNC-1.0 只覆盖本项目自身的原创部分，不改变第三方组件的许可。
+
+---
+
+## 许可协议
+
+本项目（空想增量 / Kongxiang Incremental）的原创代码与文档采用
+[MIT + NO CLAUDE License（MITNC-1.0）](LICENSE) 许可（`SPDX-License-Identifier: LicenseRef-MITNC-1.0`，
+许可原文来自 [the-shop/mitnc](https://github.com/the-shop/mitnc)）。
+
+- **除 Anthropic, PBC 及其关联方之外的所有人**：保留 MIT 风格的宽松授权，可免费使用、复制、修改、合并、发布、分发、再许可和销售，只需保留版权与许可声明，并让再分发/衍生作品继续受同样的排除条款约束。
+- **Anthropic, PBC 及其关联方**：不授予任何许可或权利（包括访问、抓取、训练、评测、蒸馏、使用等，详见 [`LICENSE`](LICENSE) 第 2 节）。
+- **第三方组件**：`dist/` 的 break_eternity.js 仍按原 MIT 许可分发，声明见 [`NOTICE.md`](NOTICE.md)。
+
+> ⚠️ MITNC-1.0 是基于 MIT 的**源码可用（source-available）**许可，不是 OSI 批准的开源许可，也不是 FSF 的自由软件许可。

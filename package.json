@@ -6,7 +6,7 @@
   "type": "module",
   "main": "electron/main.cjs",
   "author": "空想增量",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "scripts": {
     "serve": "node serve.mjs",
     "start": "node serve.mjs",
@@ -30,7 +30,7 @@
   "build": {
     "appId": "com.kongxiang.incremental",
     "productName": "空想增量",
-    "copyright": "MIT Licensed · break_eternity.js by Patashu",
+    "copyright": "MITNC-1.0 Licensed · break_eternity.js by Patashu (MIT)",
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -42,6 +42,7 @@
       "dist/**/*",
       "electron/**/*",
       "LICENSE",
+      "NOTICE.md",
       "package.json",
       "!**/*.map"
     ],
