@@ -176,7 +176,9 @@ export function dreamUpgradeEffects(state) {
   for (const d of DREAM_UPGRADES) {
     if (!s.dreamUpgrades?.[d.id]) continue;
     const e = d.effect;
-    if (e.kind === "autoBuy") out.autoBuyDe.push(e.deUpgrade);
+    // autoIpDouble / autoZpeEngine 也是 autoBuy，但它们是 em8 的"买满"自动化，
+    // 没有 deUpgrade 字段。以前不判空 ⇒ autoBuyDe 混入 undefined，状态栏显示空条/计数虚高。
+    if (e.kind === "autoBuy" && e.deUpgrade) out.autoBuyDe.push(e.deUpgrade);
     // ★ 可重复梦想升级：按**等级**累加（`state.dreamUpgradeLevels[id]`）✓
     if (e.kind === "offlineCap") {
       out.offlineCapBonus += dreamUpgradeLevelOf(s, d.id) * (d.hoursPerLevel ?? 0) * 3600;
@@ -383,5 +385,4 @@ export function piecewiseSContribution(m) {
   const worstR = Math.min(PIECEWISE.r1, PIECEWISE.r2, PIECEWISE.r3);
   return Math.log(m) / Math.log(worstR);
 }
-
 

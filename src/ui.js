@@ -152,8 +152,7 @@ function buildLegend() {
         return `<span class="item zone-${key}">${swatch}${z.name}</span>`;
       })
       .join("") +
-    `<span class="hint">颜色 = 加成作用的位置：同一颜色就是叠在同一个位置；` +
-    `描述里带「最终」二字的另算一层</span>`;
+    `<span class="hint">同色 = 同一加成层；「最终」另算一层</span>`;
 }
 
 /**
@@ -486,13 +485,13 @@ function buildDynamicText() {
     `${ZPE_ENGINE.baseCostIp} × ${ZPE_ENGINE.costGrowth}^等级` +
     (ZPE_ENGINE.steepAfter?.level != null
       ? ` × ζ，ζ = ${(ZPE_ENGINE.steepAfter.mult ?? 1e5).toExponential(0)}^(等级−${ZPE_ENGINE.steepAfter.level}+1)`
-        + `（${ZPE_ENGINE.steepAfter.level} 级起**每级再 ×${(ZPE_ENGINE.steepAfter.mult ?? 1e5).toExponential(0)}**）`
+        + `（${ZPE_ENGINE.steepAfter.level} 级起每级再 ×${(ZPE_ENGINE.steepAfter.mult ?? 1e5).toExponential(0)}）`
       : ""));
   set("zpe-price-anchor", `｜标定：1e28 无限点 ≈ 100 级`);
   // ZPE 页：物质系数幂 k 的真实形状（**不是** 1→26；也不是正式 b区）
   set("zpe-k-shape",
     `k = 1 + ${MATTER_B_KMAX}·x/(1+x)（x = 等级/${MATTER_B_KNEE}）` +
-    ` ⇒ **1 → ${(1 + MATTER_B_KMAX).toFixed(0)}** 单调饱和` +
+    ` ⇒ 1 → ${(1 + MATTER_B_KMAX).toFixed(0)} 单调饱和` +
     `（等级 ${MATTER_B_KNEE} 时 k = ${matterTotalExponent({ zpeEngineLevel: MATTER_B_KNEE }).toFixed(2)}）`);
   // 量子页：量子共振的幂上界（6.1651）
   set("span-kmax", String(DE_SPAN.kMax));
@@ -792,5 +791,3 @@ export function showToast(message, type = "info", ttlMs = 4500) {
     }
   }, ttlMs);
 }
-
-

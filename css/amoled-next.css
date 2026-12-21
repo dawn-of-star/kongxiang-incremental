@@ -1,0 +1,1457 @@
+/* ══════════════════════════════════════════════════════════════════════
+   amoled-next.css —— 空想增量「视觉系统 v2」覆盖层（AMOLED / Neural Console）
+   ══════════════════════════════════════════════════════════════════════
+
+   ⚠️ 本文件是**叠加层**：接在 `amoled.css` 之后即可生效，不改任何 DOM / JS。
+      原有 id / class 一个都没动 ⇒ 不用改 index.html，也不用改 src/。
+
+   ── 设计方向（为什么这么画）──────────────────────────────────────────
+     现状（见 _lead-scratch/kongxiang-ui-current.png）的问题不是"不好看"，
+     是**层级全是 1px 细边框**：卡片贴着卡片、列表贴着列表，
+     眼睛找不到"我现在在哪一层、我下一步该点哪儿"。
+
+   ⇒ 这一层做三件事：
+     ① **用面代替线**：卡片 / 按钮 / 资源格不再是"描边方框"，
+        而是**有厚度的暗面板**（内高光 + 极淡渐变 + 更暗的分隔缝）。
+     ② **用光建立层级**：可买 = 彩边 + 外发光；已锁 = 压暗；
+        激活页签 = 乘区色灌入底色；主资源 = 顶部彩色光条 + 柔光。
+     ③ **给呼吸**：卡片之间、行之间统一留白（原来 `.card` 根本没有下边距，
+        面板里是**背靠背**的 ⇒ 正是"一堆细边框列表"的根因）。
+
+   ── 硬约束（自己给自己定的红线）──────────────────────────────────────
+     · AMOLED 纯黑底保留（`--bg` 仍是 #000），颜色只用来表达"等级 / 乘区"。
+     · 不引外部字体 / 图片 / 网络资源 ⇒ 只用渐变、box-shadow、CSS 变量。
+     · **不给 `.tabs` / `.card` / `.wrap` / `.col` 加 overflow** ——
+       那会让绝对定位的子页浮出层被裁掉（tools/dom-smoke.mjs 有守卫）。
+     · `.tabs` 仍然 `position: sticky` + **不透明底**（守卫会查）。
+     · 悬浮重置窗继续 `position: fixed` + 可折叠；时空按钮的**黑白流动**
+       原样保留（下面有整段重述，防止被本层的 `.fr-btn` 底色盖掉）。
+     · 动画只用在**小面积**元素上；大面积 backdrop-filter 一律不用。
+     · `prefers-reduced-motion` 下所有动效停摆（时空退化成静态黑白渐变）。
+
+   ── 目录 ────────────────────────────────────────────────────────────
+     00 设计令牌          07 页签 / 浮出子菜单     13 悬浮重置窗
+     01 页面基底          08 按钮 / 升级行         14 其它组件
+     02 顶栏              09 徽章 / 标签           15 响应式
+     03 资源条（7 格）    10 明细 / 规则 / 进度    16 降低动效
+     04 乘区图例          11 主操作区             17 键盘焦点
+     05 布局 / 卡片       12 面板
+   ══════════════════════════════════════════════════════════════════════ */
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   00 · 设计令牌
+   ──────────────────────────────────────────────────────────────────────
+   ⚠️ 全部用 `--nx-` 前缀 ⇒ **绝不覆盖** amoled.css 已有的 `--bg` / `--line`
+      / `--radius` 等变量（那些还被别处引用，覆盖它们会波及未预期的选择器）✓
+   ══════════════════════════════════════════════════════════════════════ */
+:root {
+  /* 圆角阶梯：一套统一的半径，全站不再出现"6px 和 4px 混着来" */
+  --nx-r-card: 14px;     /* 大卡 / 面板 */
+  --nx-r-plate: 12px;    /* 资源格 / 内卡 / 浮出层 */
+  --nx-r-btn: 11px;      /* 按钮 */
+  --nx-r-chip: 999px;    /* 药丸（徽章 / 标签 / 图例项） */
+
+  /* 墨色阶梯（黑底上的灰阶） */
+  --nx-ink:       #e9e9f2;
+  --nx-ink-2:     #9a9aac;
+  --nx-ink-3:     #62626f;
+  --nx-ink-4:     #3c3c47;
+
+  /* 面板（"面"而不是"线"） */
+  --nx-surface-0: #08080c;   /* 最底（页内卡） */
+  --nx-surface-1: #0d0d13;   /* 内卡 */
+  --nx-surface-2: #12121a;   /* 面板 / 浮出层 */
+  --nx-surface-3: #191921;   /* hover */
+
+  --nx-line:      #1e1e28;
+  --nx-line-soft: #14141c;
+
+  --nx-accent:  #2fa6f7;
+  --nx-ok:      #64dd17;
+  --nx-danger:  #ff5c5c;
+  --nx-gold:    #ffd600;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   01 · 页面基底
+   ────────────────────────────────────────────────────────────────────── */
+html { background: #000; }
+
+body {
+  /* AMOLED 纯黑底保留；只在正上方加一层极淡的冷光晕当"环境光"，
+     让纯黑不再是死黑（依然是 #000 打底，不破坏 OLED 熄屏区） */
+  background:
+    radial-gradient(1100px 520px at 50% -12%, rgba(47, 166, 247, .055), transparent 68%),
+    radial-gradient(760px 420px at 88% 4%, rgba(124, 77, 255, .035), transparent 70%),
+    #000;
+  color: var(--text);
+  letter-spacing: .1px;
+}
+
+/* 全站滚动条：细、暗、带一点冷色 —— 之前的默认滚动条在纯黑上很扎眼 */
+* { scrollbar-width: thin; scrollbar-color: #262633 #000; }
+*::-webkit-scrollbar { width: 9px; height: 9px; }
+*::-webkit-scrollbar-track { background: #050508; }
+*::-webkit-scrollbar-thumb {
+  background: #232330;
+  border-radius: 6px;
+  border: 2px solid #050508;
+}
+*::-webkit-scrollbar-thumb:hover { background: #32323f; }
+
+/* 页面外壳：顶栏和内容之间给一条会呼吸的分隔 */
+.wrap { max-width: 1200px; }
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   02 · 顶栏（品牌 / 版本 / 保存·导出·重置）
+   ────────────────────────────────────────────────────────────────────── */
+.topbar {
+  position: relative;
+  gap: 16px;
+  padding-bottom: 16px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--nx-line-soft);
+}
+/* 顶栏底部一条"通电"的细光线 */
+.topbar::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg,
+    transparent 0%,
+    rgba(47, 166, 247, .45) 22%,
+    rgba(124, 77, 255, .35) 55%,
+    transparent 100%);
+}
+
+.topbar h1 {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  color: var(--nx-ink);
+  text-shadow: 0 0 18px rgba(47, 166, 247, .35);
+}
+/* 品牌标记：一颗"能量核心"（纯 CSS，不引图片） */
+.topbar h1::before {
+  content: "";
+  width: 11px; height: 11px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 32%, #cdeeff 0%, var(--nx-accent) 42%, #0b4b80 100%);
+  box-shadow:
+    0 0 8px rgba(47, 166, 247, .9),
+    0 0 20px rgba(47, 166, 247, .55),
+    inset 0 0 4px rgba(255, 255, 255, .55);
+}
+
+/* 版本号：从一行小字变成一枚"芯片" */
+.topbar h1 small {
+  margin-left: 2px;
+  padding: 3px 10px;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 1.4px;
+  color: var(--nx-ink-2);
+  background: rgba(255, 255, 255, .04);
+  border: 1px solid var(--nx-line);
+  border-radius: var(--nx-r-chip);
+}
+
+/* 工具区：做成"控制台按键组" */
+.tools {
+  display: flex;
+  gap: 8px;
+  padding: 5px;
+  background: rgba(255, 255, 255, .022);
+  border: 1px solid var(--nx-line-soft);
+  border-radius: var(--nx-r-plate);
+}
+.tool {
+  padding: 7px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .6px;
+  color: var(--nx-ink-2);
+  background: linear-gradient(180deg, #101017, #0a0a0f);
+  border: 1px solid var(--nx-line);
+  border-radius: 8px;
+  transition: background .13s, border-color .13s, color .13s, box-shadow .13s, transform .1s;
+}
+.tool:hover {
+  color: var(--nx-accent);
+  border-color: rgba(47, 166, 247, .65);
+  background: linear-gradient(180deg, #141a22, #0b0f15);
+  box-shadow: 0 0 16px -6px rgba(47, 166, 247, .8);
+  transform: translateY(-1px);
+}
+.tool:active { transform: translateY(0); }
+.tool.danger:hover {
+  color: var(--nx-danger);
+  border-color: rgba(255, 92, 92, .6);
+  box-shadow: 0 0 16px -6px rgba(255, 92, 92, .75);
+}
+/* 「已保存 ✓」的瞬间反馈（JS 加 .on） */
+.tool.on {
+  color: var(--nx-ok);
+  border-color: rgba(100, 221, 23, .7);
+  box-shadow: 0 0 20px -6px rgba(100, 221, 23, .85);
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   03 · 资源条（7 格）
+   ──────────────────────────────────────────────────────────────────────
+   原来是 `gap:1px + 背景 #1c1c1c` ⇒ 7 个格子靠 1px 细线分隔，读起来像一张表。
+   现在改成 7 块**独立的仪表面板**，中间留 10px 的黑缝 —— 缝隙本身就是分隔。
+   ══════════════════════════════════════════════════════════════════════ */
+.resources {
+  grid-template-columns: repeat(auto-fit, minmax(152px, 1fr));
+  gap: 10px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  overflow: visible;
+  margin-bottom: 14px;
+}
+
+.res {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 12px 14px 11px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .035), rgba(255, 255, 255, 0) 58%),
+    var(--nx-surface-0);
+  border: 1px solid var(--nx-line);
+  border-radius: var(--nx-r-plate);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035);
+  transition: border-color .14s, box-shadow .14s, transform .14s;
+  overflow: hidden;
+}
+/* 顶部"能量条"：这一格的乘区色（颜色 = 等级/乘区，与图例一致） */
+.res::before {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--rc, var(--nx-accent)) 22%, var(--rc, var(--nx-accent)) 78%, transparent);
+  opacity: .8;
+}
+/* 7 格的乘区色（与 config/zones.js 的 ZONES 一一对应）
+   ⚠️ 这是**纯视觉**映射，写死颜色不写死任何游戏数值 ✓ */
+.res:nth-child(1) { --rc: #64dd17; }   /* 熵 */
+.res:nth-child(2) { --rc: #00bcd4; }   /* 粒子 */
+.res:nth-child(3) { --rc: #ff9800; }   /* 物质 */
+.res:nth-child(4) { --rc: #7c4dff; }   /* 梦想点 */
+.res:nth-child(5) { --rc: #2fa6f7; }   /* ZPE */
+.res:nth-child(6) { --rc: #b388ff; }   /* 暗能量 */
+.res:nth-child(7) { --rc: #ffd600; }   /* 全局加成 */
+
+.res:hover {
+  border-color: color-mix(in srgb, var(--rc, var(--nx-accent)) 42%, var(--nx-line));
+  transform: translateY(-1px);
+}
+
+.res .k {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 1.3px;
+  color: var(--nx-ink-3);
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.res .v {
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -.4px;
+}
+/* 说明行（速率 / 余量 / 附加说明）：一律压到最底 ⇒ 各格数字基线对齐 */
+.res .r {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 8px;
+  margin-top: auto;
+  padding-top: 7px;
+  font-size: 11px;
+  color: var(--nx-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+/* 三个主资源（熵 / 粒子 / 物质）：更亮、更大、更有存在感 */
+.res.primary {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .055), rgba(255, 255, 255, 0) 62%),
+    var(--nx-surface-1);
+  border-color: color-mix(in srgb, var(--rc, var(--nx-accent)) 24%, var(--nx-line));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .05),
+    0 0 26px -14px var(--rc, var(--nx-accent));
+}
+.res.primary .v { font-size: 27px; }
+.res.primary .k { color: var(--nx-ink-2); }
+
+/* 「全局加成」格里的三因子分解：做成小药丸，一眼分清各乘区 */
+.zf:not([hidden]) {
+  display: inline-block;
+  padding: 1px 7px;
+  font-size: 10px;
+  line-height: 1.6;
+  border-radius: var(--nx-r-chip);
+  color: var(--zone, var(--nx-ink-2));
+  background: color-mix(in srgb, var(--zone, #90a4ae) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--zone, #90a4ae) 42%, transparent);
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   04 · 乘区图例
+   ──────────────────────────────────────────────────────────────────────
+   原来 13 个色块 + 一行长说明挤在一起，色块 10px 太小、说明文字被挤到最右。
+   现在：色块项变成药丸（可悬停），说明独占一行。
+   ══════════════════════════════════════════════════════════════════════ */
+.legend {
+  gap: 6px 7px;
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  font-size: 11px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .022), transparent 70%),
+    var(--nx-surface-0);
+  border: 1px solid var(--nx-line-soft);
+  border-radius: var(--nx-r-plate);
+}
+.legend .item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 6px;
+  white-space: nowrap;
+  color: var(--nx-ink-2);
+  background: rgba(255, 255, 255, .028);
+  border: 1px solid rgba(255, 255, 255, .055);
+  border-radius: var(--nx-r-chip);
+  transition: background .13s, border-color .13s, color .13s;
+}
+.legend .item:hover {
+  color: var(--nx-ink);
+  background: color-mix(in srgb, var(--zone, var(--nx-accent)) 12%, transparent);
+  border-color: color-mix(in srgb, var(--zone, var(--nx-accent)) 55%, transparent);
+}
+.legend .swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--zone);
+  box-shadow: 0 0 7px var(--zone), inset 0 0 0 1px rgba(255, 255, 255, .28);
+}
+.legend .swatch-rainbow {
+  background: linear-gradient(90deg, #ff5f6d, #ffc371, #7ee787, #4dd0e1, #7c4dff, #ff5f6d);
+  background-size: 300% 100%;
+  box-shadow: 0 0 8px #7c4dff, inset 0 0 0 1px rgba(255, 255, 255, .28);
+  animation: dreamHue 6s linear infinite;
+}
+.legend .hint {
+  flex: 1 0 100%;
+  margin-left: 0;
+  padding-top: 3px;
+  color: var(--nx-ink-4);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+/* 补齐 amoled.css 里缺的三个乘区色（图例 / 因子分解会用到）
+   ⚠️ 只定义"颜色"，不定义任何数值 ✓ */
+.zone-darkmatter { --zone: #b388ff; }
+.zone-dream      { --zone: #7c4dff; }
+.zone-eternity   { --zone: #ffab00; }
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   05 · 布局 / 卡片
+   ──────────────────────────────────────────────────────────────────────
+   ★ 最重要的改动：`.card` 原本**没有下边距** ⇒ 面板里的卡片是"背靠背"的，
+     这正是"一堆细边框列表"的观感来源。现在统一给 14px 的呼吸位。
+   ══════════════════════════════════════════════════════════════════════ */
+.layout { gap: 16px; }
+.col { gap: 16px; }
+
+.card {
+  position: relative;
+  margin-bottom: 14px;              /* ★ 面板内的卡片不再背靠背 */
+  padding: 16px 18px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .03), rgba(255, 255, 255, 0) 46%),
+    var(--nx-surface-0);
+  border: 1px solid var(--nx-line);
+  border-radius: var(--nx-r-card);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .04),
+    0 16px 34px -24px rgba(0, 0, 0, .9);
+}
+.card:last-child { margin-bottom: 0; }
+
+/* 面板里的内卡：比外卡亮一档 ⇒ 天然分层 */
+.tab-panel .card {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .028), rgba(255, 255, 255, 0) 55%),
+    var(--nx-surface-1);
+  border-color: #1b1b24;
+}
+
+/* 卡片标题：小字 + 一根"电压条"前缀，比纯大写字母更像成品 */
+.card > h2 {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.8px;
+  color: var(--nx-ink-3);
+  margin-bottom: 13px;
+  gap: 9px;
+}
+.card > h2::before {
+  content: "";
+  width: 3px;
+  height: 12px;
+  flex: 0 0 auto;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--nx-accent), rgba(47, 166, 247, 0));
+  box-shadow: 0 0 9px rgba(47, 166, 247, .55);
+}
+
+/* 说明 / 规则两行文字 */
+.rule {
+  padding: 9px 12px;
+  margin-bottom: 13px;
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--nx-ink-2);
+  background: linear-gradient(90deg, rgba(47, 166, 247, .11), rgba(47, 166, 247, .012) 72%);
+  border-left: 3px solid var(--nx-accent);
+  border-radius: 0 10px 10px 0;
+  box-shadow: inset 0 0 22px rgba(47, 166, 247, .05);
+}
+.rule b { color: #eaf4ff; }
+.note {
+  margin-top: 10px;
+  font-size: 11px;
+  line-height: 1.75;
+  color: var(--nx-ink-4);
+}
+.note b { color: var(--nx-ink-2); }
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   06 · 卡片内的纵向节奏
+   ══════════════════════════════════════════════════════════════════════ */
+.stack { gap: 10px; }
+.detail {
+  gap: 6px 10px;
+}
+.detail > div {
+  align-items: baseline;
+  gap: 12px;
+  padding: 6px 10px;
+  font-size: 12px;
+  border-bottom: none;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .018);
+  transition: background .13s;
+}
+.detail > div:hover { background: rgba(255, 255, 255, .042); }
+.detail span:first-child { color: var(--nx-ink-3); }
+.detail b { color: var(--nx-ink); font-weight: 600; }
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   07 · 页签栏 / 页签 / 浮出子菜单
+   ──────────────────────────────────────────────────────────────────────
+   ⚠️ 三条红线：
+     ① `.tabs` **不能有 overflow**（会裁掉浮出层）—— 本层一次都没写 ✓
+     ② `.tabs` 必须 sticky + 不透明底（守卫会查）✓
+     ③ `.tab.active` / `.tab.alert` / `.tab.locked` 的**先后顺序**不能乱
+        （amoled.css 踩过：.tab.alert 写在 .tab.active 后面才生效）✓
+   ══════════════════════════════════════════════════════════════════════ */
+@media (min-width: 901px) {
+  .tabs {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: linear-gradient(180deg, #0c0c12 0%, #08080c 100%);  /* 不透明 ✓ */
+    box-shadow: 0 1px 0 rgba(255, 255, 255, .03), 0 18px 30px -22px #000;
+  }
+}
+
+.tabs {
+  gap: 4px;
+  margin: -16px -18px 16px -18px;   /* 抵消 .card 的 padding（改成 16/18 了） */
+  padding: 9px 10px 0;
+  border-bottom: 1px solid var(--nx-line);
+}
+
+.tab {
+  position: relative;
+  margin-bottom: -1px;               /* 激活态的底线压住分隔线 */
+  padding: 10px 14px 9px;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: .8px;
+  color: var(--nx-ink-3);
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: 2px solid transparent;
+  border-radius: 10px 10px 3px 3px;
+  transition: color .14s, border-color .14s, background .14s, box-shadow .14s;
+}
+.tab:hover {
+  color: var(--nx-ink);
+  background: rgba(255, 255, 255, .04);
+}
+.tab.active {
+  color: var(--zone, var(--nx-accent));
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--zone, var(--nx-accent)) 18%, transparent),
+    transparent 82%);
+  border-color: color-mix(in srgb, var(--zone, var(--nx-accent)) 32%, transparent);
+  border-bottom-color: var(--zone, var(--nx-accent));
+  text-shadow: 0 0 11px color-mix(in srgb, var(--zone, var(--nx-accent)) 55%, transparent);
+  box-shadow: 0 0 22px -8px var(--zone, var(--nx-accent));
+}
+
+/* 页签上的小圆点：未激活=半亮，激活=点亮 */
+.tab .dot {
+  width: 7px; height: 7px;
+  background: var(--zone, var(--nx-ink-4));
+  opacity: .5;
+  box-shadow: none;
+  transition: opacity .14s, box-shadow .14s;
+}
+.tab:hover .dot { opacity: .85; }
+.tab.active .dot {
+  opacity: 1;
+  box-shadow: 0 0 9px var(--zone, var(--nx-accent));
+}
+
+/* 页签右上角的计数 / 锁标 */
+.tab .tag {
+  padding: 1px 7px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: .5px;
+  color: var(--nx-ink-3);
+  background: rgba(255, 255, 255, .055);
+  border-radius: var(--nx-r-chip);
+}
+.tab.active .tag {
+  color: var(--zone, var(--nx-accent));
+  background: color-mix(in srgb, var(--zone, var(--nx-accent)) 20%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--zone, var(--nx-accent)) 38%, transparent);
+}
+
+/* ★ 顺序敏感：.alert 必须排在 .active 之后（amoled.css 踩过这个坑） */
+.tab.alert {
+  color: var(--zone, var(--nx-accent));
+  text-shadow: 0 0 12px var(--zone, var(--nx-accent));
+  animation: tabPulse 1.5s ease-in-out infinite;
+}
+.tab.alert .dot {
+  background: var(--zone, var(--nx-accent));
+  opacity: 1;
+  box-shadow: 0 0 10px var(--zone, var(--nx-accent));
+}
+
+/* 锁定的页签：明显"未通电"，但仍可读 */
+.tab.locked {
+  color: var(--nx-ink-4);
+  opacity: .68;
+  cursor: not-allowed;
+}
+.tab.locked:hover { background: transparent; color: var(--nx-ink-4); }
+.tab.locked .dot { background: var(--disabled, #333); opacity: .55; box-shadow: none; }
+
+/* 子页激活时，父页签也保持高亮 */
+.tab-wrap.sub-active .tab {
+  color: var(--zone, var(--nx-accent));
+  border-bottom-color: var(--zone, var(--nx-accent));
+  text-shadow: 0 0 10px color-mix(in srgb, var(--zone, var(--nx-accent)) 50%, transparent);
+}
+
+/* ── 浮出子菜单 ── */
+.tab-flyout {
+  top: calc(100% + 7px);
+  left: -6px;
+  z-index: 30;
+  gap: 2px;
+  min-width: 172px;
+  padding: 6px;
+  background: linear-gradient(180deg, #14141c, #0c0c12);
+  border: 1px solid #262633;
+  border-radius: var(--nx-r-plate);
+  box-shadow:
+    0 20px 46px rgba(0, 0, 0, .78),
+    0 0 0 1px rgba(255, 255, 255, .025),
+    inset 0 1px 0 rgba(255, 255, 255, .06);
+  overflow: hidden;
+  animation: nxFlyoutIn .13s ease-out;
+}
+@keyframes nxFlyoutIn {
+  from { opacity: 0; transform: translateY(-5px); }
+  to   { opacity: 1; transform: none; }
+}
+.flyout-item {
+  padding: 9px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .3px;
+  color: var(--nx-ink-2);
+  background: transparent;
+  border: none;
+  border-left: 2px solid transparent;
+  border-radius: 8px;
+  transition: background .12s, color .12s, border-color .12s;
+}
+.flyout-item:hover {
+  background: rgba(255, 255, 255, .06);
+  color: var(--nx-ink);
+}
+.flyout-item.active {
+  color: var(--zone, var(--nx-accent));
+  border-left-color: var(--zone, var(--nx-accent));
+  background: color-mix(in srgb, var(--zone, var(--nx-accent)) 12%, transparent);
+  text-shadow: 0 0 9px color-mix(in srgb, var(--zone, var(--nx-accent)) 45%, transparent);
+}
+.flyout-item.locked { opacity: .5; cursor: not-allowed; }
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   08 · 按钮 / 升级行
+   ──────────────────────────────────────────────────────────────────────
+   语义分层（沿用 amoled.css 的约定）：
+     · 普通 .btn      = 黑底暗边（不可买 / 还早）
+     · .btn.affordable= 彩边 + 彩字 + 外发光（可以买了）★ 这是"该点"的信号
+     · .btn:disabled / .maxed = 压暗
+     · .btn.zone      = 左边一条**乘区色**（这条升级作用在哪个乘区）
+   ══════════════════════════════════════════════════════════════════════ */
+.btn {
+  padding: 11px 14px;
+  border-radius: var(--nx-r-btn);
+  color: var(--nx-ink-3);
+  background: linear-gradient(180deg, #0f0f16, #0a0a10);
+  border: 1px solid #1f1f29;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035);
+  transition: background .13s, border-color .13s, color .13s, box-shadow .13s, transform .1s;
+}
+.btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #16161f, #0e0e15);
+  border-color: #2c2c39;
+  color: var(--nx-ink-2);
+  transform: translateY(-1px);
+}
+.btn:active:not(:disabled) { transform: translateY(0); }
+
+/* 买得起：整条"通电" */
+.btn.affordable {
+  color: var(--blue, #3aacd6);
+  border-color: color-mix(in srgb, var(--blue, #3aacd6) 75%, transparent);
+  background:
+    linear-gradient(180deg, rgba(58, 172, 214, .10), rgba(58, 172, 214, .02)),
+    #0a0a10;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--blue, #3aacd6) 18%, transparent),
+    0 0 22px -8px var(--blue, #3aacd6),
+    inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+.btn.affordable:hover {
+  background: var(--blue, #3aacd6);
+  color: #04070a;
+  box-shadow: 0 0 30px -6px var(--blue, #3aacd6);
+  transform: translateY(-1px);
+}
+.btn.affordable:hover .btn-cost,
+.btn.affordable:hover .btn-desc,
+.btn.affordable:hover .btn-lv {
+  color: #04070a;
+  text-shadow: none;
+}
+
+/* 乘区色按钮（升级 / 大重置） */
+.btn.zone {
+  border-left: 3px solid var(--zone, #2a2a34);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .035),
+    inset 4px 0 10px -7px var(--zone, transparent);
+}
+.btn.zone.affordable {
+  color: var(--zone, var(--blue, #3aacd6));
+  border-color: color-mix(in srgb, var(--zone, #3aacd6) 78%, transparent);
+  border-left-color: var(--zone, var(--blue, #3aacd6));
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--zone, #3aacd6) 11%, transparent), transparent),
+    #0a0a10;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--zone, #3aacd6) 18%, transparent),
+    0 0 24px -9px var(--zone, #3aacd6),
+    inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+.btn.zone.affordable:hover {
+  background: var(--zone, var(--blue, #3aacd6));
+  color: #04070a;
+  box-shadow: 0 0 30px -6px var(--zone, #3aacd6);
+}
+.btn.zone.affordable:hover .btn-cost,
+.btn.zone.affordable:hover .btn-desc,
+.btn.zone.affordable:hover .btn-lv { color: #04070a; text-shadow: none; }
+
+/* 不可用 */
+.btn:disabled, .btn.maxed {
+  opacity: .34;
+  cursor: not-allowed;
+  filter: saturate(.35);
+}
+
+/* ── 升级行内部的三段文字 ── */
+.btn-row { gap: 9px; }
+.btn-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: .3px;
+  color: var(--nx-ink);
+}
+.btn-lv {
+  margin-left: auto;
+  padding: 1px 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--nx-ink-3);
+  background: rgba(255, 255, 255, .05);
+  border-radius: var(--nx-r-chip);
+  white-space: nowrap;
+}
+.btn-desc {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--nx-ink-3);
+  margin-top: 4px;
+}
+/* 价格：单独一行 + 一条虚线隔开 ⇒ 眼睛能"扫价格" */
+.btn-cost {
+  display: block;
+  margin-top: 7px;
+  padding-top: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .2px;
+  color: var(--nx-ink-2);
+  border-top: 1px dashed rgba(255, 255, 255, .07);
+}
+.btn.affordable .btn-cost { color: var(--green, #64dd17); text-shadow: 0 0 8px var(--green, #64dd17); }
+
+/* 「买满」小按钮 */
+.btn-max {
+  min-width: 72px;
+  padding: 0 12px;
+  border-radius: var(--nx-r-btn);
+  color: var(--nx-ink-3);
+  background: linear-gradient(180deg, #101017, #0a0a0f);
+  border: 1px solid #1f1f29;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .6px;
+}
+.btn-max .n { font-size: 14px; font-weight: 700; }
+.btn-max:hover:not(:disabled) {
+  color: var(--zone, var(--nx-accent));
+  border-color: color-mix(in srgb, var(--zone, var(--nx-accent)) 60%, transparent);
+}
+.btn-max.can {
+  color: var(--zone, var(--green, #64dd17));
+  border-color: color-mix(in srgb, var(--zone, #64dd17) 62%, transparent);
+  box-shadow: 0 0 20px -9px var(--zone, #64dd17);
+}
+.btn-max.can:hover {
+  background: var(--zone, var(--green, #64dd17));
+  color: #05070a;
+  border-color: var(--zone, var(--green, #64dd17));
+}
+.btn-max:disabled { opacity: .3; cursor: not-allowed; }
+
+/* 按钮组（主按钮 + 买满） */
+.btn-main { gap: 10px; }
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   09 · 徽章 / 乘区标签 / 开关
+   ══════════════════════════════════════════════════════════════════════ */
+/* ⚠️ `.card > h2 .badge` 的权重比裸 `.badge` 高（多两个元素选择器），
+   amoled.css 里有那一条 ⇒ 必须在同一句里再写一次才能盖住它 ✓ */
+.badge,
+.card > h2 .badge {
+  padding: 2px 9px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .6px;
+  color: var(--nx-ink-2);
+  background: rgba(255, 255, 255, .05);
+  border: 1px solid var(--nx-line);
+  border-radius: var(--nx-r-chip);
+}
+.badge.on {
+  color: var(--nx-ok);
+  border-color: rgba(100, 221, 23, .55);
+  background: rgba(100, 221, 23, .1);
+  box-shadow: 0 0 16px -8px rgba(100, 221, 23, .9);
+}
+
+.zone-tag {
+  padding: 2px 9px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .5px;
+  color: var(--zone, var(--nx-ink-2));
+  background: color-mix(in srgb, var(--zone, #90a4ae) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--zone, #90a4ae) 48%, transparent);
+  border-radius: var(--nx-r-chip);
+  white-space: nowrap;
+}
+.rainbow-card .zone-tag { color: #b388ff; border-color: rgba(124, 77, 255, .55); background: rgba(124, 77, 255, .13); }
+
+/* 小开关按钮（梦想自动化那类） */
+.dream-toggle {
+  width: auto !important;
+  min-width: 54px;
+  padding: 5px 11px;
+  font-size: 11.5px;
+  font-weight: 700;
+  border-radius: var(--nx-r-chip);
+  color: var(--nx-ink-2);
+  background: rgba(255, 255, 255, .05);
+  border: 1px solid var(--nx-line);
+}
+.dream-toggle.off { opacity: .55; }
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   10 · 进度条 / 里程碑 / 日志
+   ══════════════════════════════════════════════════════════════════════ */
+.bar {
+  height: 20px;
+  border-radius: var(--nx-r-chip);
+  background: #0b0b11;
+  border: 1px solid var(--nx-line);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, .8);
+}
+.bar > i {
+  background: linear-gradient(90deg, var(--eternity, #673ab7), var(--accent, #2fa6f7));
+  box-shadow: 0 0 14px rgba(47, 166, 247, .55);
+}
+.bar > span {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .8px;
+  color: #eaf4ff;
+  text-shadow: 0 0 4px #000, 0 0 8px #000;
+}
+
+.ms-list { gap: 6px; }
+.ms {
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .022);
+  border: 1px solid transparent;
+  border-left: 3px solid var(--zone, transparent);
+  font-size: 12.5px;
+  transition: background .13s, border-color .13s;
+}
+.ms:hover { background: rgba(255, 255, 255, .05); }
+.ms .txt { color: var(--nx-ink-3); }
+.ms .need { color: var(--nx-ink-4); }
+.ms.done {
+  border-color: rgba(100, 221, 23, .3);
+  border-left-color: var(--green, #64dd17);
+  background: rgba(100, 221, 23, .06);
+}
+.ms.done .txt { color: var(--nx-ink); }
+.ms.done .dot { background: var(--green, #64dd17); box-shadow: 0 0 9px var(--green, #64dd17); }
+.ms.next {
+  border-color: rgba(255, 214, 0, .34);
+  border-left-color: var(--gold, #ffd600);
+  background: rgba(255, 214, 0, .07);
+  box-shadow: 0 0 22px -12px var(--gold, #ffd600);
+}
+.ms.next .dot { background: var(--gold, #ffd600); box-shadow: 0 0 9px var(--gold, #ffd600); }
+
+#log-panel {
+  max-height: 168px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--nx-ink-3);
+  font-family: ui-monospace, Consolas, "Cascadia Mono", monospace;
+}
+#log-panel .le {
+  padding: 4px 6px;
+  border-bottom: none;
+  border-radius: 5px;
+}
+#log-panel .le:nth-child(odd) { background: rgba(255, 255, 255, .022); }
+#log-panel .lt { color: var(--nx-ink-4); margin-right: 8px; }
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   11 · 主操作区（点击生成熵）
+   ──────────────────────────────────────────────────────────────────────
+   这是整个游戏唯一的高频按钮 ⇒ 必须一眼看到、一点就中。
+   做法：加厚 + 加发光 + 加宽字距 + hover 时一道扫光。
+   ══════════════════════════════════════════════════════════════════════ */
+.click-zone { position: relative; }
+
+/* 面板外框的一圈"待机光环" */
+.click-zone::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: calc(var(--nx-r-plate) + 5px);
+  border: 1px solid rgba(47, 166, 247, .13);
+  pointer-events: none;
+}
+
+#btn-click {
+  position: relative;
+  overflow: hidden;
+  padding: 26px 22px;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 7px;
+  text-indent: 7px;                 /* 抵消字距造成的右侧空隙 */
+  color: #dcefff;
+  background:
+    radial-gradient(140% 190% at 50% -25%, rgba(47, 166, 247, .26), transparent 62%),
+    linear-gradient(180deg, #0a1119, #05070b);
+  border: 1px solid rgba(47, 166, 247, .5);
+  border-radius: var(--nx-r-plate);
+  text-shadow: 0 0 16px rgba(47, 166, 247, .65);
+  box-shadow:
+    0 0 0 1px rgba(47, 166, 247, .1),
+    0 0 44px -10px rgba(47, 166, 247, .5),
+    inset 0 0 50px rgba(47, 166, 247, .08);
+  transition: background .12s, box-shadow .12s, transform .06s, border-color .12s;
+}
+/* hover 扫光（一次性，不需要 JS） */
+#btn-click::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(104deg, transparent 32%, rgba(255, 255, 255, .09) 48%, transparent 64%);
+  opacity: 0;
+  transition: opacity .16s;
+}
+#btn-click:hover {
+  border-color: rgba(47, 166, 247, .85);
+  background:
+    radial-gradient(140% 190% at 50% -25%, rgba(47, 166, 247, .38), transparent 64%),
+    linear-gradient(180deg, #0c1620, #06090e);
+  box-shadow:
+    0 0 0 1px rgba(47, 166, 247, .18),
+    0 0 62px -8px rgba(47, 166, 247, .68),
+    inset 0 0 60px rgba(47, 166, 247, .13);
+}
+#btn-click:hover::after { opacity: 1; }
+#btn-click:active {
+  transform: scale(.988);
+  background:
+    radial-gradient(140% 190% at 50% -25%, rgba(47, 166, 247, .5), transparent 66%),
+    linear-gradient(180deg, #0d1824, #070b10);
+  box-shadow:
+    0 0 0 1px rgba(47, 166, 247, .22),
+    0 0 70px -6px rgba(47, 166, 247, .8),
+    inset 0 0 64px rgba(47, 166, 247, .16);
+}
+#btn-click .sub {
+  margin-top: 7px;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 1.4px;
+  text-indent: 1.4px;
+  color: var(--nx-ink-2);
+  text-shadow: none;
+}
+
+/* 量子页头部（数值 + 说明） */
+.quantum-head {
+  padding: 12px 14px;
+  border-radius: var(--nx-r-plate);
+  border: 1px solid rgba(255, 59, 48, .32);
+  background: linear-gradient(90deg, rgba(255, 59, 48, .12), rgba(255, 59, 48, .01) 70%);
+  box-shadow: inset 0 0 30px rgba(255, 59, 48, .06);
+}
+.quantum-head .v { font-size: 26px; }
+.quantum-head .k { color: var(--nx-ink-3); }
+.quantum-head .sub { color: var(--nx-ink-3); }
+
+/* 相变环 */
+.ring-wrap {
+  width: 94px;
+  height: 94px;
+  filter: drop-shadow(0 0 12px rgba(255, 59, 48, .22));
+}
+.ring-track { stroke: #1e1e26; }
+.ring-info span { color: var(--nx-ink-3); }
+.ring-info b { color: var(--nx-ink); }
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   12 · 面板 / 折叠头 / 锁定块
+   ══════════════════════════════════════════════════════════════════════ */
+/* 面板切换时的轻微入场（面积小、时长短，不影响性能） */
+.tab-panel:not([hidden]) { animation: nxPanelIn .17s ease-out; }
+@keyframes nxPanelIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+
+.fold-head {
+  gap: 9px;
+  padding: 11px 14px;
+  margin-bottom: 12px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  color: var(--nx-ink-2);
+  background: linear-gradient(180deg, #101017, #0a0a10);
+  border: 1px solid var(--nx-line);
+  border-radius: var(--nx-r-plate);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035);
+  transition: border-color .13s, color .13s, background .13s;
+}
+.fold-head:hover {
+  color: var(--nx-ink);
+  border-color: #2c2c39;
+  background: linear-gradient(180deg, #15151d, #0d0d13);
+}
+.fold-head .fold-arrow { color: var(--nx-accent); font-size: 11px; }
+.fold-head .fold-hint { color: var(--nx-ink-4); }
+.fold-head .fold-remember { color: var(--nx-ink-3); }
+
+/* 锁定块：明确的"未通电"面板
+   ⚠️ ⚠️ 作用域必须收紧！`.locked` 这个 class **同时**被用在：
+      · 面板里的锁定块（`.locked` div）
+      · **锁定的页签**（`.tab.locked`）
+      · 空间膨胀的锁定子页入口（`.flyout-item.locked`）
+    ⇒ 早先写成裸 `.locked` 时，页签被塞上了 `padding:24px 16px` + 虚线边框，
+      整个标签栏被撑成 78px 高、每个页签外面套了个虚线框 ✗（实测截图抓到的）
+    ⇒ 这里用 :not() 把页签与浮出项排除掉。 */
+.locked:not(.tab):not(.flyout-item) {
+  padding: 24px 16px;
+  border-radius: var(--nx-r-plate);
+  border: 1px dashed #232330;
+  background: rgba(255, 255, 255, .014);
+}
+.locked:not(.tab):not(.flyout-item) .big { opacity: .35; filter: saturate(.4); }
+.locked:not(.tab):not(.flyout-item) .cond { color: var(--nx-ink-3); }
+
+/* 空壳占位 */
+.shell-note {
+  border-radius: var(--nx-r-plate);
+  border: 1px dashed #232330;
+  color: var(--nx-ink-3);
+}
+
+/* 横幅（离线提示 / 致命错误） */
+.banner {
+  padding: 11px 15px;
+  font-size: 12.5px;
+  border-radius: var(--nx-r-plate);
+  border: 1px solid rgba(47, 166, 247, .35);
+  background: linear-gradient(90deg, rgba(47, 166, 247, .13), rgba(47, 166, 247, .02));
+  box-shadow: 0 0 30px -16px rgba(47, 166, 247, .9);
+}
+#fatal {
+  padding: 16px;
+  border-radius: var(--nx-r-plate);
+  border: 1px solid rgba(217, 83, 79, .45);
+  background: rgba(217, 83, 79, .1);
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   13 · 悬浮重置窗（#float-resets）
+   ──────────────────────────────────────────────────────────────────────
+   ★ 硬约束：
+     · 必须继续 `position: fixed`（"全页面悬浮"）✓
+     · 必须继续可折叠（`.fr-collapsed` 只留标题栏）✓
+     · 「时空」的黑白**流动**占位样式不能被本层的 `.fr-btn` 底色盖掉
+       ⇒ 下面把 `.fr-st-flow` 的关键属性**整段重述**一遍（顺序在后）✓
+     · 别遮太多内容：收窄 + 折叠后只剩一条标题栏 ✓
+   ══════════════════════════════════════════════════════════════════════ */
+.float-resets {
+  right: 14px;
+  bottom: 14px;
+  z-index: 10000;
+  width: 178px;
+  max-width: calc(100vw - 28px);
+  font-size: 12px;
+  /* ⚠️ 必须**不透明**：`.fr-st-flow` 用 `mix-blend-mode: difference`，
+     它的对比底色就是这个面板的底 ⇒ 半透明会让黑白流动变成"灰流动" ✗ */
+  background: linear-gradient(180deg, #0e0e14, #09090d);
+  border: 1px solid #24242f;
+  border-radius: var(--nx-r-plate);
+  box-shadow:
+    0 20px 48px rgba(0, 0, 0, .82),
+    0 0 0 1px rgba(255, 255, 255, .025),
+    inset 0 1px 0 rgba(255, 255, 255, .05);
+  overflow: hidden;
+  user-select: none;
+}
+.float-resets.fr-collapsed .fr-body { display: none; }
+
+.fr-head {
+  padding: 8px 8px 8px 12px;
+  border-bottom: 1px solid var(--nx-line-soft);
+  background: linear-gradient(180deg, rgba(255, 255, 255, .035), transparent);
+}
+.fr-collapsed .fr-head { border-bottom: none; }
+.fr-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: var(--nx-ink-3);
+}
+.fr-min {
+  width: 22px; height: 22px;
+  line-height: 1;
+  color: var(--nx-ink-2);
+  background: rgba(255, 255, 255, .05);
+  border: 1px solid var(--nx-line);
+  border-radius: 7px;
+  font-size: 13px;
+  padding: 0;
+  transition: color .12s, border-color .12s, background .12s;
+}
+.fr-min:hover {
+  color: var(--nx-ink);
+  border-color: rgba(47, 166, 247, .6);
+  background: rgba(47, 166, 247, .12);
+}
+
+.fr-body { gap: 6px; padding: 8px; }
+
+.fr-btn {
+  position: relative;
+  padding: 8px 10px;
+  color: var(--nx-ink);
+  background: linear-gradient(180deg, #121219, #0b0b11);
+  border: 1px solid #22222c;
+  border-left: 3px solid var(--zone, #22222c);
+  border-radius: 10px;
+  transition: background .13s, border-color .13s, box-shadow .13s, transform .1s;
+}
+.fr-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, #181820, #0e0e14);
+  border-color: var(--zone, var(--nx-accent));
+  box-shadow: 0 0 22px -8px var(--zone, var(--nx-accent));
+  transform: translateY(-1px);
+}
+.fr-btn:active:not(:disabled) { transform: translateY(0); }
+.fr-btn .fr-name { font-weight: 700; font-size: 12.5px; letter-spacing: .5px; }
+.fr-btn .fr-sub {
+  flex: 1 0 100%;
+  color: var(--nx-ink-3);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fr-btn.affordable {
+  border-color: var(--zone, var(--green, #64dd17));
+  border-left-color: var(--zone, var(--green, #64dd17));
+  background:
+    radial-gradient(130% 140% at 0% 50%, color-mix(in srgb, var(--zone, #64dd17) 16%, transparent), transparent 64%),
+    linear-gradient(180deg, #14141b, #0b0b11);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--zone, #64dd17) 55%, transparent),
+    0 0 24px -12px var(--zone, #64dd17);
+}
+.fr-btn.affordable .fr-sub { color: var(--zone, var(--green, #64dd17)); }
+
+/* ── 占位（时空 / 梦想）：明显"点不动" ── */
+.fr-placeholder {
+  opacity: .55;
+  cursor: not-allowed;
+  border-left-style: dashed;
+  filter: saturate(.5);
+}
+.fr-placeholder .fr-sub { color: var(--nx-ink-4); }
+
+/* ── 时空：黑白**流动**（用户指定配色）──
+   ⚠️ 这一段必须排在 `.fr-btn` 之后：同名同权重时，后写的赢。
+      若只写 `.fr-btn { background: … }`，本层会把 amoled.css 的流动渐变盖掉 ✗ */
+.fr-st-flow {
+  background: linear-gradient(90deg,
+    #000 0%, #fff 12%, #000 25%, #fff 37%, #000 50%,
+    #fff 62%, #000 75%, #fff 87%, #000 100%);
+  background-size: 300% 100%;
+  animation: stFlow 20s linear infinite;
+  opacity: 1;
+  border-left-style: solid;
+  border-color: #8a8a95;
+  color: #fff;
+  mix-blend-mode: difference;
+  filter: none;
+}
+.fr-st-flow .fr-sub { color: inherit; opacity: .75; }
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   14 · 其它组件（猫猫 / 七巧板 / 空间膨胀 / 提示）
+   ────────────────────────────────────────────────────────────────────── */
+.neko-msg {
+  padding: 10px 13px;
+  border-radius: var(--nx-r-plate);
+  border: 1px solid var(--nx-line);
+  background: var(--nx-surface-1);
+}
+.neko-msg.you {
+  border-style: dashed;
+  color: var(--nx-ink-3);
+  background: transparent;
+}
+.neko-chat { gap: 10px; }
+
+.tangram-tray {
+  border-radius: var(--nx-r-plate);
+  background: var(--nx-surface-0);
+  border-color: var(--nx-line);
+}
+.tangram-slot {
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .022);
+  transition: border-color .13s, background .13s;
+}
+.tangram-slot:hover { background: rgba(255, 255, 255, .05); }
+.tangram-slot[data-owned="1"] {
+  border-color: var(--eternity, #673ab7);
+  box-shadow: 0 0 18px -8px var(--eternity, #673ab7);
+}
+.tg-reward-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: var(--nx-r-plate);
+  overflow: hidden;
+  border: 1px solid var(--nx-line);
+}
+.tg-reward-table th {
+  background: rgba(255, 255, 255, .045);
+  color: var(--nx-ink-2);
+  letter-spacing: .5px;
+}
+.tg-reward-table td { border-color: var(--nx-line-soft); }
+.tg-reward-table tr.is-active > td { background: rgba(179, 136, 255, .22); }
+.tg-reward-table tr.is-active > td:first-child { background: rgba(179, 136, 255, .36); }
+/* ★ 2026-12-21 审计修复：基础层在 ≤700px 给奖励表开了横向滚动；
+   本层同权重后加载，若在这里写 overflow:hidden 会把滚动裁成不可见，后两列永远看不到。 */
+@media (max-width: 700px) {
+  .tg-reward-table { overflow-x: auto; }
+}
+.tg-preview-float {
+  border-radius: var(--nx-r-plate);
+  border-color: #262633;
+  background: rgba(10, 10, 14, .9);
+}
+
+/* ★ 2026-12-21 审计修复：行尾页签（无限 / 永恒）的浮出层被加宽后向右伸出视口。
+   仅在窄屏让这两个浮出层改为右对齐（left:auto; right:0），不影响左侧页签。 */
+@media (max-width: 900px) {
+  #tab-wrap-infinity .tab-flyout,
+  #tab-wrap-eternity .tab-flyout { left: auto; right: 0; }
+}
+
+.space-cur, .space-status-card, .space-upg {
+  border-radius: var(--nx-r-plate);
+  background: var(--nx-surface-0);
+  border-color: var(--nx-line);
+}
+.space-upg--owned {
+  border-color: color-mix(in srgb, var(--space, #26c6da) 50%, transparent);
+  box-shadow: 0 0 22px -12px var(--space, #26c6da);
+}
+.space-upg-name { color: var(--nx-ink); }
+.space-upg-desc { color: var(--nx-ink-3); }
+
+.neko-toast {
+  border-radius: var(--nx-r-plate);
+  border-color: var(--nx-line);
+  background: #13131a;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .6);
+}
+
+#perf-hud {
+  border-radius: var(--nx-r-plate);
+  border-color: var(--nx-line);
+  background: rgba(6, 6, 9, .92);
+}
+
+#neko-fullscreen {
+  border-radius: var(--nx-r-btn);
+  border-color: var(--nx-line);
+  background: rgba(16, 16, 22, .92);
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   15 · 响应式
+   ──────────────────────────────────────────────────────────────────────
+   ⚠️ 900px 与 600px 两个断点与项目既有约定一致（.layout / .inf-grid 同款）。
+   ══════════════════════════════════════════════════════════════════════ */
+@media (max-width: 900px) {
+  .wrap { max-width: 100%; }
+
+  /* 资源条：7 格在窄屏会挤成一条 ⇒ 改 4 列 */
+  .resources { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+  .topbar h1 { font-size: 19px; letter-spacing: 2px; }
+  .topbar h1 small { font-size: 10px; padding: 2px 8px; }
+  .tool { padding: 6px 11px; font-size: 11.5px; }
+
+  .tabs {
+    margin: -16px -18px 14px -18px;
+    padding: 8px 8px 0;
+    gap: 3px;
+  }
+  .tab { padding: 9px 11px 8px; font-size: 12px; letter-spacing: .5px; }
+
+  .card { padding: 14px 16px; }
+  .tabs { margin: -14px -16px 14px -16px; }
+
+  #btn-click { padding: 22px 16px; font-size: 17px; letter-spacing: 5px; text-indent: 5px; }
+  .res.primary .v { font-size: 23px; }
+  .res .v { font-size: 20px; }
+
+  .detail { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+  .tab-flyout { min-width: 158px; }
+
+  /* 悬浮重置窗：中等屏幕已经开始压内容了 ⇒ 收窄一档、少挡一点 */
+  .float-resets { width: 150px; right: 10px; bottom: 10px; }
+  .fr-btn { padding: 7px 8px; }
+}
+
+@media (max-width: 600px) {
+  body { padding: 12px; }
+
+  .resources { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  /* 第 7 格（全局加成）内容最多 ⇒ 窄屏独占一行 */
+  .res:nth-child(7) { grid-column: 1 / -1; }
+
+  .topbar { gap: 10px; padding-bottom: 12px; margin-bottom: 14px; }
+  .topbar h1 { font-size: 17px; letter-spacing: 1.5px; }
+  .topbar h1::before { width: 9px; height: 9px; }
+  .tools { width: 100%; padding: 4px; gap: 6px; }
+  .tool { flex: 1 1 0; padding: 7px 6px; font-size: 11.5px; text-align: center; }
+
+  .card { padding: 13px 13px; border-radius: 12px; }
+  .tabs { margin: -13px -13px 12px -13px; padding: 7px 6px 0; }
+  .tab { padding: 8px 9px 7px; font-size: 11.5px; gap: 6px; }
+  .tab .tag { display: none; }        /* 窄屏先让标题读得下 */
+
+  .res { padding: 10px 11px; }
+  .res .k { font-size: 9px; letter-spacing: 1px; }
+  .res .v { font-size: 18px; }
+  .res.primary .v { font-size: 21px; }
+
+  .legend { padding: 9px 10px; }
+  .legend .item { padding: 2px 8px 2px 5px; font-size: 10px; }
+
+  .detail { grid-template-columns: 1fr; }
+  #btn-click { padding: 20px 12px; font-size: 15.5px; letter-spacing: 3px; text-indent: 3px; }
+  .btn-cost { font-size: 11px; }
+
+  /* 悬浮窗：再收窄一点，少挡内容 */
+  .float-resets { width: 132px; right: 8px; bottom: 8px; }
+  .fr-btn { padding: 6px 8px; }
+  .fr-btn .fr-sub { display: none; }
+  .fr-title { font-size: 9.5px; letter-spacing: 1.4px; }
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   16 · 降低动效（prefers-reduced-motion）
+   ──────────────────────────────────────────────────────────────────────
+   ★ 时空按钮例外：它**不能变成纯色块**，否则就看不出"黑白流动"这个占位语义。
+     ⇒ 停止动画，但保留静态的黑白渐变 ✓
+   ══════════════════════════════════════════════════════════════════════ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* 虹色系：不动了，但**要看得见完整的一条彩虹**（把渐变铺满） */
+  .rainbow,
+  .legend .swatch-rainbow {
+    animation: none !important;
+    background-size: 100% 100% !important;
+  }
+  .q-card.rainbow-card::before {
+    animation: none !important;
+    background-size: 100% 100% !important;
+  }
+
+  /* 时空：静态黑白渐变（保留"黑白"语义，只是不再流动） */
+  .fr-st-flow {
+    animation: none !important;
+    background: linear-gradient(90deg, #000 0%, #fff 50%, #000 100%) !important;
+    background-size: 100% 100% !important;
+  }
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   17 · 键盘可达性
+   ──────────────────────────────────────────────────────────────────────
+   页签 / 浮出项 / 按钮都必须有明确的焦点环（深色底上默认焦点框几乎看不见）。
+   用 `:focus-visible` ⇒ 鼠标点击不显示、键盘 Tab 才显示 ✓
+   ══════════════════════════════════════════════════════════════════════ */
+:focus-visible {
+  outline: 2px solid rgba(47, 166, 247, .92);
+  outline-offset: 2px;
+}
+/* 页签的焦点环贴着"选中"语义 ⇒ 换成乘区色 */
+.tab:focus-visible,
+.flyout-item:focus-visible {
+  outline-color: color-mix(in srgb, var(--zone, var(--nx-accent)) 92%, transparent);
+}
+/* 输入类控件：自带一套统一外观 */
+input[type="checkbox"], input[type="radio"] {
+  accent-color: var(--nx-accent);
+  cursor: pointer;
+}
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  color: var(--nx-ink);
+  background: var(--nx-surface-0);
+  border: 1px solid var(--nx-line);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font: inherit;
+  transition: border-color .13s, box-shadow .13s;
+}
+input:not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus {
+  border-color: rgba(47, 166, 247, .7);
+  box-shadow: 0 0 18px -8px rgba(47, 166, 247, .9);
+  outline: none;
+}

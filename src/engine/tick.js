@@ -94,11 +94,15 @@ export function tick(state, dt) {
   //
   //   ⚠️ 我前三次都错了：① 快照放在 `advance`（该测试**直接调 tick**，走不到 ✗）
   //      ②③ 去搬动**捕获**的时序（该动的是**读取**，不是捕获 ✗）
-  state.quantumFrozen = state.quantum;
+  // ★ advance() 在短步（≤30s）会给整段设一个步首快照；这里只在没有外层冻结时
+  //   自己设快照，并在结束时只清理自己设的那层 —— 否则多块短步的冻结会被第一块
+  //   的 tick 覆盖掉，advance 的步首契约失效（2026-12-21 审计发现）。
+  const outerFreeze = Object.prototype.hasOwnProperty.call(state, "quantumFrozen");
+  if (!outerFreeze) state.quantumFrozen = state.quantum;
   try {
     return tickBody(state, dt);
   } finally {
-    delete state.quantumFrozen;
+    if (!outerFreeze) delete state.quantumFrozen;
   }
 }
 
@@ -203,9 +207,11 @@ if (state.zpeEngineUnlocked) {
   // 2026: a must be a finite non-negative number (a Number leaking in would make DE Infinity).
   let a = deGrowthRate(state, engineMult);
   if (!Number.isFinite(a) || a < 0) a = 0;
-  // 2026: dDE/dt is proportional to DE, so clamp the per-frame dt to 1s --
-  // a background tab can deliver a multi-thousand-second catch-up tick that jumps DE past the limit.
-  const _dtS = Math.min(Math.max(0, dt), 1);
+  // 2026-12-21 审计修复：不再把每块 dt 夹到 1s。
+  //   在线调用方已把 dt 限在 ≤1s；离线/后台统一经 advance() 分块（默认 5s，
+  //   advance 自己按 chunkSeconds 切分，不会出现 multi-thousand-second 单块）。
+  //   旧夹子只在离线路径生效 ⇒ 5s 块只按 1s 积 DE 自增长（少 80%，与在线差上百倍）。
+  const _dtS = Math.max(0, dt);
   // ★ 2026-10-25 归一化：DE 自增长不再吃 DE_EFF_CAP；
   //   削弱只作用在 darkEnergyMultiplier 的有效量上。
   const deSelf = state.darkEnergy.max(1).mul(a).mul(Math.LN10).mul(_dtS);
@@ -394,6 +400,11 @@ function runAutoCrunchAndPassive(state, dt) {
 
 export function tickBody(state, dt) {
   if (!(dt > 0) || !Number.isFinite(dt)) return state;
+
+  // ★ 游戏时钟必须在 tick 内推进：离线结算 / 后台补时走的是 advance()→tick()，
+  //   不经过 rAF 的 main.js。以前只在帧循环里加 playTimeMs ⇒ 离线期间时钟冻结：
+  //   自动无限的 0.1s 冷却永不结束（整段只坍缩一次）、自动买满的 250ms 节流只放行一次。
+  state.playTimeMs = (Number(state.playTimeMs) || 0) + dt * 1000;
 
   // ★ 2026：11 个阶段各自成函数（顺序 = 原 tickBody 的执行顺序）
   applyTimedIncome(state, dt);

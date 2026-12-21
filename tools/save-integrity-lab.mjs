@@ -482,6 +482,23 @@ console.log("\n── ④ 校验失败不覆盖原档 ──");
   clear();
 }
 
+// ④a-2 2026-12-21 审计回归：对象字段的 ToPrimitive 抛错也必须按损坏存档接住
+console.log("\n── ④a-2 畸形对象字段（ToPrimitive 抛错）不能炸穿 load() ──");
+{
+  clear();
+  const raw = JSON.stringify({ formatVersion: 1, payload: { version: { toString: 1 } } });
+  setRawSave(raw);
+  let res = null, threw = null;
+  try { res = load(); } catch (err) { threw = err; }
+  check("load() 不再抛出（main.js 顶层不会因此白屏）", threw === null && !!res,
+    threw ? String(threw.message) : "ok");
+  check("按损坏存档处理（corrupted / deserialize-threw）并暂停写入",
+    !!res && res.corrupted === true && res.reason === "deserialize-threw"
+      && isSaveWriteBlocked() === true && save(newState()) === 0 && rawSave() === raw,
+    res ? `reason=${res.reason} blocked=${saveBlockedReason()}` : "null");
+  clear();
+}
+
 // ══════════════════════════════════════════════════════════
 // ④b 非有限资源读档自愈（bug ④：不再先归零成 0）
 // ══════════════════════════════════════════════════════════
@@ -582,6 +599,34 @@ console.log("\n── ④c 主档损坏 → 回退上一轮安全存档 ──")
   clear();
   check("clear() 同时清掉主档与备份",
     !storage.getItem(KEY) && !storage.getItem(SAVE_BACKUP_KEY) && !isSaveWriteBlocked());
+}
+
+// ══════════════════════════════════════════════════════════
+// ④d 2026-12-21 审计回归：多标签页写入冲突（旧标签不能覆盖更新存档）
+// ══════════════════════════════════════════════════════════
+console.log("\n── ④d 多标签页写入冲突：旧标签不能覆盖更新存档 ──");
+{
+  clear();
+  const a = newState();
+  a.playTimeMs = 111;
+  const w1 = save(a);
+  const env = JSON.parse(rawSave());
+  // 模拟“另一个标签页刚刚写入了一份更新的存档”
+  env.payload.lastSavedAt = (Number(env.payload.lastSavedAt) || Date.now()) + 5000;
+  env.checksum = checksumOf(env.payload);
+  const newer = JSON.stringify(env);
+  setRawSave(newer);
+  // 本页还是更早读到的状态 ⇒ lastSavedAt 比线上旧，不能覆盖
+  const stale = newState();
+  stale.playTimeMs = 222;
+  stale.lastSavedAt = (Number(env.payload.lastSavedAt) || 0) - 6000;
+  const w2 = save(stale);
+  check("另一标签页已写入更新存档 ⇒ 旧标签页 save() 返回 0", w1 > 0 && w2 === 0, `w1=${w1} w2=${w2}`);
+  check("线上更新的存档未被覆盖", rawSave() === newer);
+  check("进入写保护且原因指出多标签冲突",
+    isSaveWriteBlocked() === true && /其他标签页/.test(saveBlockedReason()), saveBlockedReason());
+  clear();
+  check("clear() 解除多标签写保护", isSaveWriteBlocked() === false);
 }
 
 // ══════════════════════════════════════════════════════════

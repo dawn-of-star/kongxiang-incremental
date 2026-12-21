@@ -75,6 +75,9 @@ export function doEternity(state, opts = {}) {
   const countUp = opts.count !== false;
   const logging = opts.log !== false;
   if (!force && !canEternity(state)) return null;
+  // "曾经打破过无限"必须在重置前记住：brokenInfinity 是跨永恒保留的状态，
+  // 而旧实现读的 `infinityCount` 是从未落盘的幽灵字段 ⇒ 第 1~6 次永恒会把它清回 false。
+  const wasBrokenInfinity = state.brokenInfinity === true;
 
   // ★★★ 2026 修 bug（用户：「梦想（自动化）页面的自动化升级都不正常工作」）
   //   `keepDeEternity` / `keepVoidEternity` / `engineAtStart` 三条"永恒保留"型升级
@@ -144,7 +147,7 @@ export function doEternity(state, opts = {}) {
   //   ⇒ 配合"起点跃迁跨永恒保留" ⇒ **每秒一轮坍缩** ✗ ⇒ 物质永远停在 e200 ✗（实测 140 秒 86 次 ✓）
   //   ⇒ 现在：**只要打破过无限，永恒后仍然算打破** ✓（自动坍缩不会回来 ✓）
   //   ⚠️ em7 那段（下面 3 行）仍保留：它额外给 +1 次无限 ✓，与本条不冲突 ✓
-  state.brokenInfinity = Math.floor(Number(state.infinityCount ?? 0)) >= 1;
+  state.brokenInfinity = wasBrokenInfinity || Math.floor(Number(state.infinityCount ?? 0)) >= 1;
   // ★★★ 2026（用户：「em7 追加：初始获得一次无限次数，打破无限默认解锁」）——
   //   em7 达成后，每次永恒**保留 1 次无限 + 默认已打破无限** ✓
   if (hasEternityMilestone(state, "em7")) {

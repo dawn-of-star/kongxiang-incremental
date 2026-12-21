@@ -1,0 +1,586 @@
+/* ══════════════════════════════════════════════════════════════════════
+   amoled-next2.css —— 空想增量「主控台可读性 + 页面重排」覆盖层（v3）
+   ══════════════════════════════════════════════════════════════════════
+
+   ⚠️ 本文件是**第三层**叠加：接在 `amoled.css` → `amoled-next.css` 之后。
+      不改任何 DOM / JS / id / class ⇒ index.html 只需加一行 <link>。
+
+   ── 本轮要解决的问题（看 _lead-scratch/kongxiang-ui-next.png 就能看到）──
+     ① **四张卡纵向堆叠** ⇒ 首屏只看得见「操作」和「升级中心」的头两条，
+        「熵阱」和「数值明细」整块掉到折叠线以下 —— 玩家最关心的
+        「我现在能买什么 / 各项产出是多少」看不见。
+     ② **资源条 7 格太胖**（每格 ~120px 高）⇒ 顶栏占掉 1/4 屏。
+     ③ **图例两行文字**（13 个色块 + 一行长说明）⇒ 又占一整条。
+     ④ **升级列表每行 3 段文字**（名 / desc / 价）⇒ 高度膨胀。
+     ⑤ **数值明细 10 行单列** ⇒ 一屏放不下。
+
+   ── 本轮的解法（纯 CSS，不碰 DOM）─────────────────────────────────
+     A. **两列 dashboard**：`#panel-console > div:first-child` 变 grid，
+        用 `grid-template-areas` 把四张卡排成
+            左列（主）：操作 → 升级中心
+            右列（辅）：熵阱 → 数值明细
+        首屏即可同时看到「操作」「升级中心」「熵阱」「数值明细」的标题与关键数字。
+     B. **≤900px 回退单列**，且**阅读顺序仍是 操作 → 升级中心 → 熵阱 → 数值明细**
+        （与 DOM 顺序一致 ⇒ 网格回退不需要 `order`，纯 grid 自然回落）。
+     C. **资源条瘦身**：压缩内边距 / 字号，主资源只保留"名字 + 大数 + 速率"，
+        次要说明行更小更暗。
+     D. **图例降密度**：`.legend .hint`（纯静态说明文字）折叠为一行小字并弱化；
+        **色块（动态数值语义）一个都不隐藏** ✓
+     E. **升级列表更紧凑**：desc 与 cost 合并到一行两列，
+        但**按钮本体（.btn-main > .btn + .btn-max）高度不减** ⇒ 可点击面积不缩水 ✓
+     F. **数值明细两列**：右栏用 `repeat(auto-fit, minmax(...))` 压到 2 列。
+
+   ── 硬约束（沿用前两层的红线）─────────────────────────────────────
+     · AMOLED 纯黑底保留；颜色/发光语义不变。
+     · 不引外部资源、不加大面积 backdrop-filter、不加重动画。
+     · **不给 `.tabs` / `.card` / `.wrap` / `.col` 加 overflow**（会裁掉浮出层 ✗）。
+     · `.tabs` 继续 sticky + 不透明底；hover 子菜单照常。
+     · `#float-resets` 继续 fixed / 可折叠；时空继续黑白流动。
+     · `prefers-reduced-motion` 与 `:focus-visible` 全部保留。
+     · 不写任何新的 class / id；只用已有选择器 + `:nth-child` + grid areas。
+
+   ── 目录 ────────────────────────────────────────────────────────────
+     00 令牌 / 作用域说明      05 升级列表（紧凑）
+     01 资源条瘦身            06 熵阱卡
+     02 图例降密度            07 数值明细（两列）
+     03 主控台两列 dashboard   08 响应式（900 / 640 / 420）
+     04 操作卡                09 降低动效 / 键盘焦点
+   ══════════════════════════════════════════════════════════════════════ */
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   00 · 令牌
+   ──────────────────────────────────────────────────────────────────────
+   ⚠️ 沿用 `--nx-` 前缀（和 amoled-next.css 同一套），
+      **不覆盖** amoled.css 的 `--bg` / `--line` / `--radius` 等全局变量 ✓
+   ══════════════════════════════════════════════════════════════════════ */
+:root {
+  --nx2-gap: 14px;            /* 卡片之间的节奏 */
+  --nx2-dash-col: minmax(0, 1.22fr) minmax(0, 1fr);  /* 主控台两列：左宽右窄 */
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   01 · 资源条瘦身
+   ──────────────────────────────────────────────────────────────────────
+   现状（amoled-next.css）：每格 padding 12/14/11、主数字 27px、
+   说明行 margin-top:auto + padding-top:7px ⇒ 单格 ~118px 高，7 格一条很胖。
+
+   现在：压到 ~84px。做法是
+     · 主资源只留「名字 + 大数 + 速率」，说明行更小更暗（但**不隐藏**）；
+     · 次要资源（梦想点 / ZPE / 暗能量）的数字缩一档，让"主/次"一眼可分；
+     · 顶部能量条改成 2px → 保留（它是乘区色语义，删了会丢信息）。
+   ⚠️ 说明行的文字可能是 JS 动态写进去的（`#val-entropy` 余量、`#rate-*`），
+      **一律不隐藏** ⇒ 只压字号与颜色，不动 display ✓
+   ══════════════════════════════════════════════════════════════════════ */
+.resources {
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+/* 单格内边距：上下各收 4px */
+.res {
+  padding: 8px 12px 9px;
+  border-radius: 10px;
+}
+/* 说明行：更小、更暗、更贴底（仍占位，保证各格数字基线对齐） */
+.res .r {
+  margin-top: auto;
+  padding-top: 5px;
+  font-size: 10.5px;
+  color: var(--nx-ink-4);
+  line-height: 1.45;
+}
+/* 标题：再小一点（它只是标签） */
+.res .k {
+  font-size: 9px;
+  letter-spacing: 1.1px;
+  margin-bottom: 2px;
+}
+/* 数字：主资源大、次资源中 —— 主次关系更清楚 */
+.res .v {
+  font-size: 20px;
+  line-height: 1.15;
+}
+.res.primary .v {
+  font-size: 25px;
+  letter-spacing: -.5px;
+}
+/* 「全局加成」格里的三因子药丸：更小更紧 */
+.res .zf:not([hidden]) {
+  padding: 0 6px;
+  font-size: 9.5px;
+  line-height: 1.5;
+}
+/* 顶部能量条细一点（2px → 2px 保留，靠 opacity 调淡） */
+.res::before { opacity: .7; }
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   02 · 乘区图例降密度
+   ──────────────────────────────────────────────────────────────────────
+   ⚠️ 图例的 **色块（.item）承载乘区颜色语义**，一个都不能少；
+      低价值的是 `.hint`（纯静态的一行说明："颜色 = 加成作用的位置…"）。
+   ⇒ hint 保留文字但压到一行小字、去掉边框感、最暗的颜色；
+      不用 `display:none`（万一将来 JS 也往里写内容，会被一起吃掉）✓
+   ══════════════════════════════════════════════════════════════════════ */
+.legend {
+  gap: 5px 6px;
+  padding: 8px 11px;
+  /* 2026-12-21 审计修复：原来缩到 12px 后被 .tabs 的负 margin-top 压住 1~4px；
+     16px 才能同时盖住 1440（-16px）/900（-14px）/600（-13px）三档的负 margin。 */
+  margin-bottom: 16px;
+  font-size: 10.5px;
+  border-radius: 10px;
+}
+.legend .item {
+  padding: 2px 8px 2px 5px;
+  gap: 5px;
+  font-size: 10.5px;
+}
+/* 色块：缩到 8px，但**发光保留**（它是"这个颜色代表什么"的唯一视觉锚点）*/
+.legend .swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  box-shadow: 0 0 6px var(--zone), inset 0 0 0 1px rgba(255, 255, 255, .26);
+}
+/* hint：一行小字、最暗、无边框 —— 说明还在，但不抢视线 */
+.legend .hint {
+  flex: 1 0 100%;
+  margin-left: 0;
+  padding-top: 2px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--nx-ink-4);
+  opacity: .78;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   03 · 主控台两列 dashboard  ★★★ 本轮的核心 ★★★
+   ──────────────────────────────────────────────────────────────────────
+   DOM 结构（index.html）：
+       #panel-console
+         └─ div                       ← 第一个子元素（包着四张卡）
+              ├─ .card  操作
+              ├─ .card  升级中心
+              ├─ .card  熵阱
+              └─ .card  数值明细
+         └─ p.note                    ← 日志位置提示（主代理会精简）
+
+   ⚠️ 用 `#panel-console > div:first-child` 精确命中那个包装 div，
+      **不碰** `#panel-console` 自己（否则 p.note 也会被塞进网格）。
+
+   ⚠️ 为什么不用 `order`：DOM 顺序已经是 操作→升级中心→熵阱→数值明细，
+      而 grid-template-areas 会**按名字**重排 ⇒
+      · 桌面（两列）：左 = 操作/升级中心，右 = 熵阱/数值明细；
+      · ≤900px 单列：areas 退化成一行一格，**顺序仍是 DOM 顺序**
+        （操作→升级中心→熵阱→数值明细）✓ 阅读顺序自然。
+   ══════════════════════════════════════════════════════════════════════ */
+@media (min-width: 901px) {
+  #panel-console > div:first-child {
+    display: grid;
+    grid-template-columns: var(--nx2-dash-col);
+    grid-template-areas:
+      "ops   trap"
+      "upg   detail";
+    align-items: start;
+    gap: var(--nx2-gap);
+  }
+
+  /* 四张卡各自认领一块区域 */
+  #panel-console > div:first-child > .card:nth-child(1) { grid-area: ops; }
+  #panel-console > div:first-child > .card:nth-child(2) { grid-area: upg; }
+  #panel-console > div:first-child > .card:nth-child(3) { grid-area: trap; }
+  #panel-console > div:first-child > .card:nth-child(4) { grid-area: detail; }
+
+  /* 网格里不再需要"卡片之间靠 margin-bottom 撑开"（改成 gap 了）*/
+  #panel-console > div:first-child > .card { margin-bottom: 0; }
+}
+
+/* ≤900px：单列，DOM 顺序即阅读顺序（操作 → 升级中心 → 熵阱 → 数值明细）*/
+@media (max-width: 900px) {
+  #panel-console > div:first-child {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--nx2-gap);
+  }
+  #panel-console > div:first-child > .card { margin-bottom: 0; }
+}
+
+/* 主控台里那张"大外壳卡"（.tabs 所在的那张）本身留一点呼吸 */
+#panel-console > .card { padding-top: 14px; }
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   04 · 操作卡（点击生成熵）
+   ──────────────────────────────────────────────────────────────────────
+   它现在是**左栏第一张卡**，宽度变小了 ⇒ 大按钮要重新配比：
+     · 高度略降（从 26px 内边距 → 18px），首屏更省地方；
+     · 字距收一点（7px → 5px），半栏宽也能读；
+     · 待机光环（.click-zone::before）保留，但收内缩（-5px → -4px）。
+   ══════════════════════════════════════════════════════════════════════ */
+#panel-console .click-zone::before {
+  inset: -4px;
+  border-radius: calc(var(--nx-r-plate) + 4px);
+}
+#panel-console #btn-click {
+  padding: 18px 16px;
+  font-size: 17px;
+  letter-spacing: 5px;
+  text-indent: 5px;
+  border-radius: var(--nx-r-plate);
+}
+#panel-console #btn-click .sub {
+  margin-top: 5px;
+  font-size: 11px;
+  letter-spacing: 1.2px;
+  text-indent: 1.2px;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   05 · 升级列表（紧凑但不缩水可点击面积）
+   ──────────────────────────────────────────────────────────────────────
+   现状：一行升级 = 名称 + Lv 徽章 / desc 文字 / 价格（各占一行）⇒ ~92px 高。
+   现在：**desc 与价格并排成两列**（desc 左、价格右），
+        而**主按钮 `.btn` 本身的高度不减**（内边距仍在），
+        旁边的「买满」按钮 `.btn-max` 也保持可点面积 ✓
+
+   ⚠️ `.btn-desc` 是 JS 写的（`#upg-*-desc`）、`.btn-cost` 也是（`#upg-*-cost`）
+      ⇒ 只改**排版**，不动内容、不隐藏 ✓
+   ══════════════════════════════════════════════════════════════════════ */
+#panel-console #upgrade-list .stack,
+#panel-console #upgrade-list {
+  gap: 8px;
+}
+/* 一条升级 = 主按钮 + 买满按钮 */
+#panel-console #upgrade-list .btn-main {
+  gap: 8px;
+  align-items: stretch;
+}
+/* 主按钮：内边距略收，但仍在可点击范围内（≥ 44px 视觉高度）。
+   ⚠️ 关键：把按钮本身改成 **grid**（两列两行），
+      让 .btn-desc 与 .btn-cost 成为**同一行**里的两个格子：
+        行1 = 标题行（.btn-row，跨两列）
+        行2 = desc（左，弹性 + 省略号） | 价格（右，右对齐）
+      ⇒ flex 列做不到"两个兄弟并排"，grid 才是对的工具 ✓ */
+#panel-console #upgrade-list .btn {
+  padding: 9px 13px 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "row  row"
+    "desc cost";
+  align-items: baseline;
+  column-gap: 0;
+  row-gap: 0;
+}
+/* 标题行（名称 + Lv 徽章）占满两列 */
+#panel-console #upgrade-list .btn-row {
+  grid-area: row;
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+}
+#panel-console #upgrade-list .btn-desc { grid-area: desc; }
+#panel-console #upgrade-list .btn-cost { grid-area: cost; }
+/* desc + 价格 并排。
+   ⚠️ 做法：用 **flex 行**（不是固定宽度百分比）⇒
+      · 价格按内容取宽（长价格也不会被切）；
+      · desc 拿走剩余宽度，超长自动省略号；
+      · 两者都不越出按钮边界 ✓
+   （第一版用 `width: calc(100% - 132px)` + `width: 128px` 定宽，
+     长价格时会顶出按钮 ⇒ 改成 flex 更稳）*/
+#panel-console #upgrade-list .btn-desc {
+  display: block;
+  min-width: 0;
+  margin-top: 4px;
+  padding-right: 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#panel-console #upgrade-list .btn-cost {
+  display: block;
+  justify-self: end;
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: none;
+  text-align: right;
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+/* 价格在右侧 ⇒ 去掉那条虚线分隔（已经靠对齐分列了）*/
+#panel-console #upgrade-list .btn-cost {
+  border-top: none;
+}
+/* 但"买得起"的绿光保留（这是可买信号，最重要的语义）*/
+#panel-console #upgrade-list .btn.affordable .btn-cost {
+  color: var(--green, #64dd17);
+  text-shadow: 0 0 8px var(--green, #64dd17);
+}
+/* 买满按钮：更紧凑（给主按钮腾地方），但保持完整可点高度
+   ⚠️ amoled-next.css 里 `.btn-max .n { display:block }` + 父级是
+      `display:block` 的按钮 ⇒ "0" 和 "买满" 会**竖排并各自撑行**，
+      把按钮挤成两行（截图里就看到 "0" / "买满" 上下分离）✗
+   ⇒ 这里改成 **flex 横排**（数字 + 文字并排），并锁 `white-space: nowrap`
+      ⇒ "0 买满" 一行放下，按钮仍 ≥40px 高、可点面积不减 ✓ */
+#panel-console #upgrade-list .btn-max {
+  min-width: 66px;
+  padding: 6px 9px;
+  font-size: 10.5px;
+  letter-spacing: .2px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+#panel-console #upgrade-list .btn-max .n {
+  display: inline;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   06 · 熵阱卡（右栏第一张）
+   ──────────────────────────────────────────────────────────────────────
+   熵阱卡的 desc 文案较长（"每个熵阱每秒产 1 熵，同时产 ZPE —— 右键买满"）
+   ⇒ 在右栏半宽下让它更紧凑：
+     · 描述压到 10.5px、允许两行；
+     · 「实际生效数量 / 熵凝聚规则」两条明细并排两列（省掉一整行高度）。
+   ══════════════════════════════════════════════════════════════════════ */
+#panel-console .btn-desc {
+  font-size: 11px;
+  line-height: 1.55;
+}
+#panel-console .btn-cost {
+  margin-top: 6px;
+  padding-top: 5px;
+  font-size: 11.5px;
+}
+/* 熵阱下面那两条明细（.detail 里的两行）→ 两列 */
+#panel-console .card:nth-child(3) .detail {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+#panel-console .card:nth-child(3) .detail > div {
+  display: block;
+  padding: 5px 9px;
+  font-size: 11.5px;
+}
+#panel-console .card:nth-child(3) .detail > div > span {
+  display: block;
+  font-size: 10px;
+  margin-bottom: 1px;
+}
+#panel-console .card:nth-child(3) .detail > div > b {
+  display: block;
+  font-size: 12.5px;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   07 · 数值明细（右栏第二张）→ 两列紧凑
+   ──────────────────────────────────────────────────────────────────────
+   10 行单列 = 很高。右栏半宽下用 `repeat(auto-fit, minmax(140px,1fr))`
+   ⇒ 自动落成 2 列（≥ 300px 宽时），高度减半。
+   ⚠️ `.detail` 是全局类（别的面板也在用）⇒ 这里**必须**限定到
+      主控台的数值明细卡（`#panel-console` 里的第 4 张卡），
+      否则会影响其它面板 ✗
+   ══════════════════════════════════════════════════════════════════════ */
+#panel-console .card:nth-child(4) .detail {
+  /* ⚠️ 用**固定 2 列**而不是 auto-fit：
+     auto-fit 在 1440 的右栏（534px）会落成 **3 列** ⇒ 变成"三小格一堆"，
+     反而不如两列好扫读（两列 = 5 行，三列 = 4 行但每行三块、字更挤）✓
+     ≤900px 时下面有断点把它退回单列 ✓ */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 8px;
+}
+#panel-console .card:nth-child(4) .detail > div {
+  display: block;
+  padding: 5px 9px;
+  font-size: 11.5px;
+  border-radius: 7px;
+}
+/* 标签在上、数值在下 —— 两列时更好横向扫读 */
+#panel-console .card:nth-child(4) .detail > div > span {
+  display: block;
+  font-size: 9.5px;
+  letter-spacing: .4px;
+  line-height: 1.4;
+  margin-bottom: 1px;
+}
+#panel-console .card:nth-child(4) .detail > div > b {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   08 · 响应式
+   ──────────────────────────────────────────────────────────────────────
+   断点与项目既有约定一致（900 / 600 与 .layout / .inf-grid 同款）。
+   ══════════════════════════════════════════════════════════════════════ */
+@media (max-width: 900px) {
+  /* 资源条：7 格 → 4 列（v2 已有，这里只微调间距）*/
+  .resources { gap: 7px; }
+
+  /* 升级列表在窄屏恢复"desc 一行、价格一行"（横向空间不够并排了）。
+     ⚠️ 按钮在 ≥901px 是 **grid**（desc/cost 并排），
+        这里改回**单列 grid** ⇒ desc 占一行、价格占一行 ✓ */
+  #panel-console #upgrade-list .btn {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "row"
+      "desc"
+      "cost";
+  }
+  #panel-console #upgrade-list .btn-desc {
+    padding-right: 0;
+    white-space: normal;
+    overflow: visible;
+  }
+  #panel-console #upgrade-list .btn-cost {
+    justify-self: start;
+    text-align: left;
+    margin-top: 5px;
+    padding-top: 5px;
+    border-top: 1px dashed rgba(255, 255, 255, .07);
+  }
+
+  /* 熵阱 / 数值明细的两列在窄屏退回一列（.detail 全局规则已是这样，
+     但我们上面改成了 display:block，两列在 <300px 会挤 ⇒ 显式退回）*/
+  #panel-console .card:nth-child(3) .detail,
+  #panel-console .card:nth-child(4) .detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 操作按钮回到全宽大按钮的观感 */
+  #panel-console #btn-click {
+    padding: 20px 14px;
+    font-size: 17px;
+    letter-spacing: 6px;
+    text-indent: 6px;
+  }
+}
+
+@media (max-width: 640px) {
+  .resources { gap: 6px; }
+  .res { padding: 7px 10px 8px; }
+  .res .v { font-size: 18px; }
+  .res.primary .v { font-size: 22px; }
+
+  .legend { padding: 7px 9px; }
+  .legend .item { padding: 2px 7px 2px 4px; font-size: 10px; }
+  .legend .hint { font-size: 9.5px; }
+
+  #panel-console #btn-click {
+    padding: 18px 12px;
+    font-size: 15.5px;
+    letter-spacing: 3px;
+    text-indent: 3px;
+  }
+  #panel-console #upgrade-list .btn-max { min-width: 52px; }
+}
+
+@media (max-width: 420px) {
+  /* 极窄：升级列表的 desc 省略号收紧，主按钮留更多地方 */
+  #panel-console #upgrade-list .btn-desc {
+    font-size: 10.5px;
+  }
+  #panel-console #upgrade-list .btn-cost { font-size: 11px; }
+  #panel-console .card:nth-child(3) .detail > div > b,
+  #panel-console .card:nth-child(4) .detail > div > b { font-size: 12px; }
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   09 · 无障碍：降低动效 / 键盘焦点
+   ──────────────────────────────────────────────────────────────────────
+   amoled-next.css 已经有一整套；这里**只补本层新增的东西**，
+   不重复写全局规则（避免互相覆盖）。
+   ══════════════════════════════════════════════════════════════════════ */
+@media (prefers-reduced-motion: reduce) {
+  /* 本层没有新增动画；此块只是**明确声明**"本层不引入新动效"，
+     免得以后有人在这里加动画时忘了停。 */
+  #panel-console .card,
+  #panel-console #upgrade-list .btn,
+  #panel-console #btn-click {
+    transition-duration: .001ms !important;
+  }
+}
+
+/* 焦点环：面板里的按钮/链接也要看得见（深色底上默认焦点框几乎不可见）*/
+#panel-console :focus-visible {
+  outline: 2px solid rgba(47, 166, 247, .92);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   10 · 其余层标签面板的外壳（2026-12-21 审计修复）
+   ──────────────────────────────────────────────────────────────────────
+   原先 #panel-void ~ #panel-eternity 共用一个外层 .card 提供底色/边框/内边距；
+   该包裹被移除后它们成为 .col 的直接子元素，只剩 .tab-panel[hidden] 规则，
+   因此去掉底色、边框和内边距，内容顶到页面边缘。这里只给这 10 个直接挂在
+   .col 下的面板补回与 .card 等价的外壳；主控台/猫猫/梦想仍由内部卡片负责。
+   ══════════════════════════════════════════════════════════════════════ */
+.col > #panel-void,
+.col > #panel-zpe,
+.col > #panel-de,
+.col > #panel-darkm,
+.col > #panel-quantum,
+.col > #panel-infinity,
+.col > #panel-infdeep,
+.col > #panel-tangram,
+.col > #panel-space,
+.col > #panel-eternity {
+  padding: 16px 18px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .03), rgba(255, 255, 255, 0) 46%),
+    var(--nx-surface-0);
+  border: 1px solid var(--nx-line);
+  border-radius: var(--nx-r-card);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .04),
+    0 16px 34px -24px rgba(0, 0, 0, .9);
+}
+@media (max-width: 900px) {
+  .col > #panel-void,
+  .col > #panel-zpe,
+  .col > #panel-de,
+  .col > #panel-darkm,
+  .col > #panel-quantum,
+  .col > #panel-infinity,
+  .col > #panel-infdeep,
+  .col > #panel-tangram,
+  .col > #panel-space,
+  .col > #panel-eternity { padding: 14px 16px; }
+}
+@media (max-width: 600px) {
+  /* 2026-12-21 审计修复：tabs 的 -13px 负边距 + body 12px padding 会在 360/390/600 造成 1px 横向溢出。 */
+  .tabs { margin-left: -12px; margin-right: -12px; }
+  .col > #panel-void,
+  .col > #panel-zpe,
+  .col > #panel-de,
+  .col > #panel-darkm,
+  .col > #panel-quantum,
+  .col > #panel-infinity,
+  .col > #panel-infdeep,
+  .col > #panel-tangram,
+  .col > #panel-space,
+  .col > #panel-eternity { padding: 13px 13px; border-radius: 12px; }
+}

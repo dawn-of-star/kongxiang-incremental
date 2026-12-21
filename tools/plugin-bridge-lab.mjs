@@ -61,6 +61,7 @@ globalThis.fetch = async (url) => {
 
 const { createExecCache, processActionBatch, trimSnapshotForTransport } =
   await import(new URL("../src/neko/plugin-bridge.js", import.meta.url).href);
+const { createControlHandler } = await import(new URL("../src/neko/control.js", import.meta.url).href);
 
 const action = (id, extra = {}) => ({
   action_id: id,
@@ -232,6 +233,29 @@ console.log("\n  e) localStorage 不可用：退回内存 Map，不抛");
   } catch (err) { threw = err; }
   check("e3 写 localStorage 失败不抛", threw === null);
   eq("e4 写失败后内存仍可用", cache?.get("mem:2")?.status ?? null, "rejected");
+}
+
+// ══════════════════════════════════════════════════════════
+// f) control → action：k 必须转发（buyEpMult / buyDarkMatter 买几级，不是买满）
+// ══════════════════════════════════════════════════════════
+console.log("\n  f) control 转发 k / max，且不同 k 不被 3 秒去重误伤");
+{
+  const calls = [];
+  const api = {
+    buyEpMult: (_s, k) => { calls.push({ type: "buyEpMult", k }); return 1; },
+    buyDarkMatter: (_s, k) => { calls.push({ type: "buyDarkMatter", k }); return 1; },
+  };
+  const handle = createControlHandler({ getState: () => ({}), actionApi: api });
+  const r1 = handle(null, { payload: { type: "buyEpMult", k: 1, max: false } });
+  const r2 = handle(null, { payload: { type: "buyEpMult", k: 2, max: false } });
+  const r3 = handle(null, { payload: { type: "buyDarkMatter", k: 3, max: false } });
+  const r4 = handle(null, { payload: { type: "buyEpMult", max: true } });
+  const dup = handle(null, { payload: { type: "buyEpMult", max: true } });
+  check("f1 k=1 原样到达 engine（不再被 control 丢成买满）", r1.status === "ok" && calls[0]?.k === 1);
+  check("f2 不同 k 不互相算 3 秒重复（k=2 也执行）", r2.status === "ok" && calls[1]?.k === 2);
+  check("f3 buyDarkMatter 的 k 也保留", r3.status === "ok" && calls[2]?.k === 3);
+  check("f4 不带 k 的旧 control 仍按 max 处理", r4.status === "ok" && calls[3]?.k === null);
+  check("f5 完全相同的 control 仍 3 秒去重", dup.status === "duplicate");
 }
 
 // ══════════════════════════════════════════════════════════

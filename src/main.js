@@ -515,7 +515,6 @@ function frame(nowMs) {
     const t0 = performance.now();
     try {
       tick(state, dt);
-      state.playTimeMs += dt * 1000;
     } catch (err) {
       reportRuntimeError(err, "tick");
     }

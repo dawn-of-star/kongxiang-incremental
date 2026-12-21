@@ -140,7 +140,15 @@ function isEnvelope(parsed) {
 
 /** 反序列化 payload 并组装 load() 的返回值；字段不合法时按损坏处理。 */
 function finishLoad(payload, formatVersion, extra = {}) {
-  const { state, ok } = deserialize(payload);
+  let state, ok;
+  try {
+    ({ state, ok } = deserialize(payload));
+  } catch (err) {
+    // 恶意/畸形存档可让字段的 ToPrimitive 抛错（如 {"version":{"toString":1}}）。
+    // 必须在这里接住：否则 load() 在 main.js 顶层抛出 ⇒ 白屏且刷新必现，连备份回退都走不到。
+    console.warn("[存档] 反序列化异常，按损坏存档处理：", err?.message ?? String(err));
+    return { ...corruptResult("deserialize-threw"), formatVersion };
+  }
   if (!ok) {
     return { ...corruptResult("deserialize-failed"), formatVersion };
   }
@@ -200,6 +208,27 @@ export function save(state) {
     console.warn(`[存档] 已暂停写入（${blockedReason}）：原档保留，未覆盖`);
     return 0;
   }
+  // ★ 2026-12-21 多标签页保护（乐观并发）：另一标签页若已经写入了比本页状态更新的存档，
+  //   本页继续自动保存会把对方进度静默覆盖。这里在写入前比较线上的 lastSavedAt 与
+  //   本页上次读到/写出的 lastSavedAt；发现线上更新 ⇒ 暂停本页写入，保留对方的档。
+  //   正常单标签页里两者相等（或线上为空/损坏），不触发；用户刷新后 load() 会解除暂停。
+  try {
+    const existingRaw = localStorage.getItem(BASE.saveKey);
+    if (existingRaw) {
+      let existingSavedAt = 0;
+      try {
+        const existing = JSON.parse(existingRaw);
+        const payload = isEnvelope(existing) ? existing.payload : existing;
+        existingSavedAt = Number(payload?.lastSavedAt) || 0;
+      } catch { /* 线上旧档不可解析：不阻止本页恢复性写入 */ }
+      const mine = Number(state.lastSavedAt) || 0;
+      if (existingSavedAt > mine) {
+        blockWrites("其他标签页已写入更新的存档，请刷新本页");
+        console.warn("[存档] 检测到其他标签页更新了存档：已暂停本页写入以免覆盖，请刷新本页继续");
+        return 0;
+      }
+    }
+  } catch { /* 读 localStorage 失败：交给下面正常写入路径报错 */ }
   const savedAt = Date.now();
   let json;
   try {

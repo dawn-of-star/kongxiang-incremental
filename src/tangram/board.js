@@ -315,6 +315,16 @@ export function bindTangramBoard(state, commit) {
   //   现在：有 `selectedId` 也响应（点一下选中再按 R/F 即可 ✓）
   if (typeof window !== "undefined") {
     window.addEventListener("keydown", (ev) => {
+      // 只响应"确实在七巧板面板里、且不是输入/组合键"的 R/F：
+      // 否则选中过一块后，Ctrl+R/Ctrl+F 会被 preventDefault（刷新/查找失效），
+      // 且切到别的标签页或输入框里按 R/F 还会偷偷改动看不见的板块。
+      if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing) return;
+      const t = ev.target;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/i.test(String(t.tagName || "")))) return;
+      if (typeof document !== "undefined") {
+        const panel = document.getElementById("panel-tangram");
+        if (panel && panel.hidden) return;
+      }
       const targetId = drag?.id ?? selectedId;
       if (!targetId) return;
       const state = stRef;

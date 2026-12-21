@@ -12,7 +12,8 @@
  *   而没有一个工具跑过它 ⇒ 全绿了整整一个版本 ✗）
  */
 import { newState } from "../src/state.js";
-import { doBigCrunch, tick } from "../src/engine.js";
+import { breakInfinity, doBigCrunch, doEternity, tick } from "../src/engine.js";
+import { BREAK_INFINITY } from "../src/config.js";
 import { applyEternityKeeps } from "../src/dream-effects.js";
 import Decimal from "../dist/break_eternity.esm.js";
 
@@ -62,7 +63,6 @@ console.log("=".repeat(96));
 {
   const s = newState();
   s.brokenInfinity = true;
-  s.infinityCount = 1;
   s.startBought = { start200: true };
   s.voidUpgrades = { v9: true };
   s.zpeMilestones = { m1: true, m2: true, m3: true, m4: true, m5: true, m6: true };
@@ -82,7 +82,23 @@ console.log("=".repeat(96));
   );
 }
 
+// ④ 2026-12-21 回归：真正的 breakInfinity() → doEternity() 后 brokenInfinity 必须保留。
+//   旧实现读的是从未落盘的幽灵字段 state.infinityCount ⇒ 第 1~6 次永恒后清回 false，
+//   强制大坍缩重新回来；旧测试手工塞 infinityCount=1 把洞盖住了。
+{
+  const s = newState();
+  s.infinityPoints = D(String(BREAK_INFINITY.unlockCost));
+  const broke = breakInfinity(s);
+  const beforeGhost = s.infinityCount;
+  const res = doEternity(s, { force: true });
+  ck(
+    "④ 真 breakInfinity → doEternity：brokenInfinity 保留（不依赖幽灵 infinityCount）",
+    broke === true && beforeGhost === undefined && res != null && s.brokenInfinity === true,
+    `break=${broke}｜infinityCount=${String(beforeGhost)}｜eternity=${res != null}｜brokenInfinity=${s.brokenInfinity}`,
+  );
+}
+
 console.log("=".repeat(96));
-console.log(fails === 0 ? "  全部通过（4 条断言）" : `  ${fails} 项失败`);
+console.log(fails === 0 ? "  全部通过（5 条断言）" : `  ${fails} 项失败`);
 console.log("=".repeat(96));
 process.exit(fails ? 1 : 0);

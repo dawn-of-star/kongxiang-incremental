@@ -63,11 +63,8 @@ export function setupTabLocks() {
   st.id = "tab-lock-style";
   st.textContent = [
     ".tab.locked { opacity: 0.5; }",
-    ".tab.locked::after {",
-    '  content: "\\9501";',            // 「锁」的 Unicode 码位，避免源码里的字体问题 ✓
-    "  margin-left: 6px; font-size: 10px; padding: 0 4px;",
-    "  border: 1px solid var(--line-strong, #444); border-radius: 3px; color: var(--text-dim, #888);",
-    "}",
+    // 2026-12-21 审计修复：每个未解锁页签的 .tag 已由 ui-panels/ui-quantum 写入「锁」，
+    // 这里再注入 ::after 会出现两个锁。只保留 .locked 的变暗语义。
   ].join("\n");
   (document.head ?? document.body)?.appendChild?.(st);
   return true;

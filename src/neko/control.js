@@ -14,7 +14,8 @@ export function createControlHandler({ getState, actionApi, status, report, publ
   return function handleControl(client, envelope) {
     const payload = envelope?.payload ?? {};
     const type = String(payload?.type ?? "");
-    const signature = `${type}|${payload?.id ?? ""}|${payload?.max === true}`;
+    const k = typeof payload?.k === "number" && Number.isFinite(payload.k) ? payload.k : undefined;
+    const signature = `${type}|${payload?.id ?? ""}|${payload?.max === true}|${k ?? ""}`;
     const now = Date.now();
     if (lastControlSig.sig === signature && now - lastControlSig.at < 3000) {
       return { type, status: "duplicate", reason: "3 秒内重复的 control，已忽略" };
@@ -26,7 +27,9 @@ export function createControlHandler({ getState, actionApi, status, report, publ
       const api = actionApi ?? {};
       const dispatched = dispatchNekoActions(
         getState?.() ?? {},
-        [{ type, payload: { id: payload?.id, max: payload?.max === true } }],
+        // ★ 必须转发 k：buyEpMult / buyDarkMatter 用 k 指定购买级数；丢掉后
+        //   `typeof p.k === "number" ? p.k : null` 恒为 null ⇒ 意图买 1 级变成"买满"。
+        [{ type, payload: { id: payload?.id, max: payload?.max === true, ...(k !== undefined ? { k } : {}) } }],
         api,
       );
       result = dispatched?.results?.[0] ?? result;
@@ -47,7 +50,7 @@ export function createControlHandler({ getState, actionApi, status, report, publ
     if (status) {
       status.lastControl = {
         type,
-        payload: { id: payload?.id, max: payload?.max === true },
+        payload: { id: payload?.id, max: payload?.max === true, ...(k !== undefined ? { k } : {}) },
         result,
         at: Date.now(),
       };

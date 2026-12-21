@@ -25,7 +25,7 @@
 import { readFileSync } from "node:fs";
 import Decimal from "../dist/break_eternity.esm.js";
 import { BASE } from "../src/config.js";
-import { advance, hiddenCatchUpSeconds } from "../src/engine.js";
+import { advance, hiddenCatchUpSeconds, tick } from "../src/engine.js";
 import { newState } from "../src/state.js";
 import { save } from "../src/save.js";
 
@@ -195,6 +195,59 @@ globalThis.localStorage = bad;
 
 // 恢复一个可用的存储，避免后续（本进程内）任何 save 调用误用抛错桩
 globalThis.localStorage = good;
+
+// ══════════════════════════════════════════════════════════
+// ⑤b 2026-12-21 审计回归：离线 / 后台与在线的同一时间源、暗能量步长、量子步首冻结
+// ══════════════════════════════════════════════════════════
+console.log("\n── ⑤b 审计回归：离线时钟 / DE 自增长步长 / 量子冻结 ──");
+{
+  // (1) playTimeMs 以前只在 main.js 的 rAF frame() 里加 ⇒ advance() 期间冻结：
+  //     自动无限冷却永不结束（整段离线只坍缩 1 次）、自动买满节流只放行一次。
+  const s = newState();
+  s.playTimeMs = 0;
+  tick(s, 1);
+  check("tick 内推进 playTimeMs（不再只靠 main.js 帧循环）",
+    Math.abs(s.playTimeMs - 1000) < 1e-6, `playTimeMs=${s.playTimeMs}`);
+  const s2 = newState();
+  s2.playTimeMs = 0;
+  advance(s2, 120, 5, 3600);
+  check("advance 也推进 playTimeMs（离线/后台不再冻结自动化时钟）",
+    Math.abs(s2.playTimeMs - 120000) < 1e-6, `playTimeMs=${s2.playTimeMs}`);
+}
+{
+  // (2) 旧代码把每块 dt 夹到 1s ⇒ advance 默认 5s 块的 DE 自增长只按 1s 积分。
+  //     用同一状态、同一 60 游戏秒比较 5s 块与 1s 块：修复后应同量级（避免 1/5 误差）。
+  const mk = () => {
+    const s = newState();
+    s.zpeEngineUnlocked = true;
+    s.zpeEngineLevel = new Decimal(100);
+    s.darkEnergy = new Decimal("1e10");
+    s.darkEnergyTotal = new Decimal("1e10");
+    return s;
+  };
+  const slow = mk(); advance(slow, 60, 5, 3600);
+  const fast = mk(); advance(fast, 60, 1, 3600);
+  const ratio = slow.darkEnergy.div(fast.darkEnergy).toNumber();
+  check("DE 自增长不再把离线 5s 块夹成 1s（5s/1s 块同量级）",
+    ratio > 0.25 && ratio < 4,
+    `5s 块 DE=${slow.darkEnergy.toString()}｜1s 块 DE=${fast.darkEnergy.toString()}｜ratio=${ratio.toFixed(3)}`);
+}
+{
+  // (3) advance 为 ≤30s 短步设的步首量子冻结，不能被内部第一块 tick 覆盖。
+  const s = newState();
+  s.peakMatter = new Decimal("1e26");
+  s.resources.matter = new Decimal("1e26");
+  s.zpe = new Decimal("1e30");
+  const writes = [];
+  const prox = new Proxy(s, {
+    set(t, k, v) { if (k === "quantumFrozen") writes.push("SET " + String(v)); t[k] = v; return true; },
+    deleteProperty(t, k) { if (k === "quantumFrozen") writes.push("DEL"); delete t[k]; return true; },
+  });
+  advance(prox, 10, 5, 3600);
+  check("advance 的步首 quantumFrozen 全程保留（不再被 tick 逐块覆盖）",
+    writes.length === 2 && writes[0] === "SET 0" && writes[1] === "DEL",
+    JSON.stringify(writes));
+}
 
 // ══════════════════════════════════════════════════════════
 // ⑥ 接线守卫（静态）：这三条 bug 的本质都是"下层修好了，上层没接上"
