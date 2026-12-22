@@ -584,3 +584,54 @@
   .col > #panel-space,
   .col > #panel-eternity { padding: 13px 13px; border-radius: 12px; }
 }
+
+/* ══════════════════════════════════════════════════════════
+   ★ 2026-12-22：永恒 / 暗物质 / 七巧板 UI 可读性（M4 提案）+ 三轴多边形雷达
+   ══════════════════════════════════════════════════════════ */
+:root { --eternity-ink: #b388ff; }
+
+/* ① 说明文字 / 明细标签 / 里程碑：原 #3c3c47 (1.8:1) / #62626f (3.3:1) 几乎看不见 */
+#panel-eternity .note, #panel-darkm .note, #panel-tangram .note { color: var(--nx-ink-2); font-size: 12px; }
+#panel-eternity .note b, #panel-darkm .note b, #panel-tangram .note b { color: var(--nx-ink); }
+#panel-eternity .detail span:first-child, #panel-darkm .detail span:first-child,
+#panel-darkm .ring-info span, #panel-tangram .detail span:first-child { color: var(--nx-ink-2); }
+#panel-eternity .ms .txt { color: var(--nx-ink-2); }
+#panel-eternity .ms .need { color: var(--nx-ink-2); }
+
+/* ② 永恒紫提亮（#673ab7 在黑底仅 2.7:1） */
+.glow-etern { color: var(--eternity-ink); text-shadow: 0 0 7px var(--eternity); }
+#panel-tangram .tangram-svg .tg-cov { stroke: var(--eternity-ink); }
+#panel-tangram .tg-piece-poly { stroke: var(--eternity-ink) !important; }
+#panel-tangram .tg-piece-poly.tg-overlap { stroke: #ff5a5a !important; }
+#panel-tangram .tg-piece-poly.tg-selected { stroke: #7cf !important; }
+#panel-tangram .tg-reward-table td:first-child { color: var(--eternity-ink); }
+.tangram-slot { color: var(--nx-ink-2); }
+.tangram-slot[data-owned="1"] { border-color: var(--eternity-ink); }
+
+/* ③ 小节标题：外层 .card 被移除后回落到浏览器默认 21px 粗体 ⇒ 压回 13px 小标题 */
+#panel-eternity h2, #panel-darkm h2, #panel-tangram h2 {
+  display: flex; align-items: center; gap: 9px;
+  font-size: 13px; font-weight: 700; letter-spacing: 1.2px; color: var(--nx-ink);
+  margin: 18px 0 12px;
+}
+#panel-eternity h2::before, #panel-darkm h2::before, #panel-tangram h2::before {
+  content: ""; width: 3px; height: 13px; flex: 0 0 auto; border-radius: 2px;
+  background: linear-gradient(180deg, var(--nx-accent), rgba(47, 166, 247, 0));
+}
+
+/* ④ 三轴多边形雷达（放在右侧列顶部；虚线 = 覆盖率 ｜ 实心 = 加成进度） */
+.tangram-side > .tg-radar-box {
+  order: -1; padding: 6px 6px 8px; border: 1px solid var(--nx-line);
+  border-radius: var(--nx-r-plate); background: var(--nx-surface-0);
+}
+.tg-radar { display: block; width: 100%; max-width: 220px; height: auto; margin: 0 auto; }
+.tg-radar-ring, .tg-radar-spoke { fill: none; stroke: var(--text-faint); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.tg-radar-cov { fill: none; stroke: var(--nx-ink-2); stroke-width: 1.2; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.tg-radar-prog { fill: rgba(179,136,255,.34); stroke: var(--eternity-ink); stroke-width: 1.6; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.tg-radar-dot { fill: var(--eternity-ink); }
+.tg-radar-lab { fill: var(--nx-ink-2); font-size: 13px; }
+.tg-radar-legend { display: flex; flex-wrap: wrap; gap: 2px 10px; justify-content: center; font-size: 11px; color: var(--nx-ink-2); }
+.tg-leg { display: inline-block; width: 14px; margin-right: 4px; vertical-align: middle; }
+.tg-leg-cov { height: 0; border-top: 2px dashed var(--nx-ink-2); }
+.tg-leg-prog { height: 8px; background: rgba(179,136,255,.55); border: 1px solid var(--eternity-ink); }
+.tg-radar-cap { margin-top: 4px; text-align: center; font-size: 11px; color: var(--nx-ink-2); }

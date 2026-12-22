@@ -45,7 +45,8 @@ export function renderDarkMatter(state) {
   if (el["darkm-ep"]) el["darkm-ep"].textContent = fmt(ep, 0);
   if (el["darkm-afford"]) el["darkm-afford"].textContent = String(afford);
   if (el["darkm-speed"]) el["darkm-speed"].textContent = fmt(new Decimal(speed), 3);
-  if (el["darkm-eff"]) el["darkm-eff"].textContent = `${fmt(new Decimal(eff * 100), 1)}%`;
+  // ★ 2026-12-22：效率封顶（eff = min(1, v2/v2Ref)）后明说「已封顶」—— 原来玩家看到 350% 也不知道没用
+  if (el["darkm-eff"]) el["darkm-eff"].textContent = `${fmt(new Decimal(eff * 100), 1)}%` + (eff >= 1 ? "（已封顶）" : "");
   if (el["darkm-target"]) el["darkm-target"].textContent = fmtMult(new Decimal(target));
   if (el["darkm-effect"]) el["darkm-effect"].textContent = fmtMult(new Decimal(effect));
   if (el["darkm-term"]) el["darkm-term"].textContent = `+${fmt(new Decimal(term), 4)}`;
@@ -66,11 +67,15 @@ export function renderDarkMatter(state) {
   //
   //   ⚠️ 与第一台一样用**行内 `strokeDashoffset`**（周长 263.9 = 2π×42），
   //      不用 CSS 变量 —— 两台的驱动方式必须同源，否则调一处忘一处 ✗
+  // ★ 2026-12-22（M4 审）：环的分子改用 `effect − 1`（= (T−1)·效率，**不含 du1**）。
+  //   原来用 `term = 加法项`（含空间膨胀 du1 放大）：du1 > 1 时环会提前报 100%，与「撞上 effectCap」不符 ✗
+  //   du1 = 1 时两者相同（零回归）✓
   const cap = Number(DARK_MATTER.effectCap) || 0;
-  const pct = cap > 0 ? Math.max(0, Math.min(1, Math.log10(1 + Math.max(0, term)) / Math.log10(1 + cap))) : 0;
+  const reached = Math.max(0, effect - 1);
+  const pct = cap > 0 ? Math.max(0, Math.min(1, Math.log10(1 + reached) / Math.log10(1 + cap))) : 0;
   if (el["darkm-ring-pct"]) el["darkm-ring-pct"].textContent = `${(pct * 100).toFixed(0)}%`;
   if (el["darkm-ring-progress"]) {
-    el["darkm-ring-progress"].textContent = `${fmt(new Decimal(Math.max(0, term)), 2)} / ${fmt(new Decimal(cap), 0)}`;
+    el["darkm-ring-progress"].textContent = `${fmt(new Decimal(reached), 2)} / ${fmt(new Decimal(cap), 0)}`;
   }
   if (el["darkm-ring-fill"]) el["darkm-ring-fill"].style.strokeDashoffset = String(263.9 * (1 - pct));
 

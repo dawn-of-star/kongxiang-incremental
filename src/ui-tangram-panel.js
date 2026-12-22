@@ -99,6 +99,43 @@ function tgDom(id) {
   return node;
 }
 
+// ── ★ 2026-12-22：三轴多边形雷达（虚线 = 覆盖率；实心 = 加成进度）──────────────
+//   ⚠️ 自己不算任何数值：顶点只用 renderTangramReal 已算好的 cov / prog（来自 tangramAxisParams）
+//   ⚠️ 坐标系独立（viewBox 0 0 160 150，y 向下）：横轴 −90°（上）、纵轴 30°（右下）、斜轴 150°（左下）
+//      —— 与棋盘（y 翻转）无关，不要套 board.js 的 toSvg ✓
+const TG_RADAR = { cx: 80, cy: 82, R: 50, deg: { horz: -90, vert: 30, diag: 150 } };
+let _tgRadarKey = "";
+export function paintTangramRadar(rows) {
+  if (typeof document === "undefined" || !rows || rows.length < 3) return;
+  const svg = tgDom("tg-radar"), pCov = tgDom("tg-radar-cov"), pProg = tgDom("tg-radar-prog");
+  if (!svg || !pCov || !pProg) return;
+  const at = (id, v) => {
+    const a = (TG_RADAR.deg[id] * Math.PI) / 180;
+    const r = TG_RADAR.R * Math.min(1, Math.max(0, Number(v) || 0));
+    return [TG_RADAR.cx + r * Math.cos(a), TG_RADAR.cy + r * Math.sin(a)];
+  };
+  const cov = rows.map((r) => at(r.id, r.cov));
+  const prog = rows.map((r) => at(r.id, r.prog));
+  const fmtPts = (pts) => pts.map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
+  const sCov = fmtPts(cov), sProg = fmtPts(prog);
+  const covered = rows.filter((r) => r.cov > 0).length;
+  const state = covered === 0 ? "empty" : rows.every((r) => r.prog >= 0.999) ? "full" : "part";
+  const key = sCov + "|" + sProg + "|" + state;
+  if (key === _tgRadarKey) return;                  // 没变 ⇒ 一个属性都不写 ✓
+  _tgRadarKey = key;
+  pCov.setAttribute("points", sCov);
+  pProg.setAttribute("points", sProg);
+  rows.forEach((r, i) => {
+    const dot = tgDom("tg-radar-dot-" + r.id);
+    if (dot) { dot.setAttribute("cx", prog[i][0].toFixed(1)); dot.setAttribute("cy", prog[i][1].toFixed(1)); }
+  });
+  svg.dataset.state = state;
+  svg.setAttribute("aria-label", "三轴雷达：" + rows.map((r) => r.text).join("；"));
+  const cap = tgDom("tg-radar-cap");
+  if (cap) cap.textContent = state === "empty" ? "还没盖住任何一条轴"
+    : state === "full" ? "三轴加成已到顶" : "已盖住 " + covered + " / 3 条轴";
+}
+
 /** 下一块（按面积从小到大）的步号；全齐 ⇒ -1 ✓ */
 function tgNextStep(st) {
   for (let s = 0; s < 7; s++) {
@@ -199,19 +236,24 @@ safePaint("tangram-preview", () => paintChallengePreview(st));
     const rows = [
       { id: "vert", cov: cov.vert, lo: R.engineLevel.lo, hi: R.engineLevel.hi, cur: ax.engineLevel,
         txt: (v) => "+" + Math.round(v - R.engineLevel.lo) + " 级" },
+      // ⚠️ fmtMult 自带「×」前缀 ⇒ 前面不能再拼一个 "×"（原来会显示成 "××1.00e17"）
       { id: "horz", cov: cov.horz, lo: R.convRate.lo, hi: R.convRate.hi, cur: ax.convRate,
-        txt: (v) => "×" + fmtMult(v / R.convRate.lo) },
+        txt: (v) => fmtMult(v / R.convRate.lo) },
       { id: "diag", cov: cov.diag, lo: R.countFreqPerLevel.lo, hi: R.countFreqPerLevel.hi, cur: ax.countFreqPerLevel,
-        txt: (v) => "×" + fmtMult(v / R.countFreqPerLevel.lo) },
+        txt: (v) => fmtMult(v / R.countFreqPerLevel.lo) },
     ];
+    const radar = [];
     for (const r of rows) {
       const node = el["tangram-cov-" + r.id];
       if (!node) continue;
-      const prog = Math.log10(Math.max(r.cur, r.lo) / r.lo) / Math.log10(r.hi / r.lo);
+      const prog = Math.max(0, Math.min(1, Math.log10(Math.max(r.cur, r.lo) / r.lo) / Math.log10(r.hi / r.lo)));
       node.textContent = "覆盖 " + (r.cov * 100).toFixed(1) + "%"
-        + " ｜ 对数进度 " + (Math.max(0, Math.min(1, prog)) * 100).toFixed(0) + "%"
+        + " ｜ 加成进度 " + (prog * 100).toFixed(0) + "%"
         + " ｜ " + r.txt(r.cur);
+      radar.push({ id: r.id, cov: r.cov, prog, text: node.textContent });
     }
+    // ★ 2026-12-22：三轴多边形雷达（只在值变化时写属性）
+    safePaint("tangram-radar", () => paintTangramRadar(radar));
   }
 
   paintTangramSlots(st);

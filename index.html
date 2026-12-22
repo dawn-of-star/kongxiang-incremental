@@ -56,6 +56,171 @@
       })
       .catch(() => {});
   </script>
+  <!-- ══════════════════════════════════════════════════════════
+       启动看门狗（boot watchdog）—— 手机端「页面卡死」兜底
+       背景：任何一个 ES module 请求失败（如 503），入口 module 整段不执行，
+       页面停在静态 HTML，玩家只看到「卡住」。资源加载失败的 error 事件
+       打在 script 标签上、没有 message，旧的 message 关键词监听抓不到。
+       本脚本是经典脚本（非 module）且用 ES5 语法：老浏览器/模块被拦时它仍能跑。
+       成功信号 = window.__game（main.js 末尾赋值，无需改 main.js）。
+       只读 sessionStorage 计重试次数；绝不碰 localStorage（存档）。
+       ══════════════════════════════════════════════════════════ -->
+  <style>
+    /* 自包含样式（不依赖外部 css）；文档流内横幅，无 fixed/z-index，不遮内容。
+       配色与 #fatal / .banner 同族：加载=蓝，失败=红；按钮=黑底彩边、hover 反色（AMOLED 规则）。 */
+    #boot-watch[hidden] { display: none; }
+    #boot-watch [hidden] { display: none; }
+    #boot-watch {
+      margin-bottom: 14px; padding: 12px 14px;
+      border: 1px solid rgba(47, 166, 247, .35); border-radius: 6px;
+      background: rgba(47, 166, 247, .07); color: #2fa6f7;
+      font-size: 12.5px; line-height: 1.7;
+    }
+    #boot-watch[data-state="fail"] {
+      border-color: rgba(217, 83, 79, .45);
+      background: rgba(217, 83, 79, .08); color: #ff9f9f;
+    }
+    #boot-watch p { margin: 0; white-space: pre-wrap; }
+    #boot-watch-msg { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+    #boot-watch-help { margin-top: 8px; color: #9a9a9a; }
+    #boot-watch[data-state="fail"] #boot-watch-help { color: #c98f8c; }
+    #boot-retry {
+      margin-top: 10px; padding: 6px 20px;
+      background: #000; color: #2fa6f7;
+      border: 1px solid #3aacd6; border-radius: 6px;
+      font-size: 13px; cursor: pointer;
+    }
+    #boot-retry:hover { background: #2fa6f7; color: #000; }
+  </style>
+  <script>
+    (function () {
+      "use strict";
+      // 阈值：5s 提示「仍在加载」；30s 判「超时/失败」（实测禁缓存冷启动桌面宽带 ~20s ⇒ 取 30s 避免健康慢加载被误报；
+      // 真正的请求失败由下面的 error 事件立即触发）。fail 后仍继续轮询，__game 一出现就自动隐藏（自愈）。
+      var SLOW_MS = 5000;
+      var FAIL_MS = 30000;
+      var POLL_MS = 250;
+      var TRIES_KEY = "__kx_boot_tries";   // 只放 sessionStorage，与存档无关
+
+      var booted = false;
+      var failed = false;
+      var tSlow = 0, tFail = 0, tPoll = 0;
+
+      function byId(id) { return document.getElementById(id); }
+
+      function tries() {
+        try { return Number(sessionStorage.getItem(TRIES_KEY)) || 0; } catch (e) { return 0; }
+      }
+
+      function setText(id, text) {
+        var n = byId(id);
+        if (n) n.textContent = text;
+      }
+
+      function showNode(id, on) {
+        var n = byId(id);
+        if (!n) return;
+        if (on) n.removeAttribute("hidden");
+        else n.setAttribute("hidden", "");
+      }
+
+      // boot 成功（__game 在 initUI / 首次渲染 / rAF 起跑之后才赋值 ⇒ 信号可靠）
+      function ok() {
+        if (booted) return;
+        booted = true;
+        clearTimeout(tSlow); clearTimeout(tFail); clearInterval(tPoll);
+        showNode("boot-watch", false);
+        try { sessionStorage.removeItem(TRIES_KEY); } catch (e) {}
+        try {
+          if (window.history && history.replaceState && /[?&]r=/.test(location.search)) {
+            history.replaceState(null, "", location.pathname + location.hash);
+          }
+        } catch (e) {}
+      }
+
+      function check() { if (window.__game) ok(); }
+
+      function fail(why) {
+        if (booted) return;
+        var first = !failed;
+        failed = true;
+        clearTimeout(tSlow); clearTimeout(tFail);
+        var box = byId("boot-watch");
+        if (!box) return;
+        var st = box.getAttribute("data-state");
+        if (!first && st === "fail") return;
+        box.setAttribute("data-state", "fail");
+        var head = "加载失败或超时：游戏模块没有加载完整，页面暂时不会动。\n" + why;
+        if (location.protocol === "file:") {
+          head += "\n\n看起来你是双击 index.html 打开的（file://）：浏览器会拦掉 ES 模块。\n" +
+            "请在项目目录运行 node serve.mjs 后打开 http://127.0.0.1:8321/，或在 VSCode 里按 F5。";
+        }
+        setText("boot-watch-msg", head);
+        var help = "点「重试」会带防缓存参数重新加载，不会动你的存档。\n" +
+          "重要：不要「清除站点数据 / Cookie 及网站数据」——存档存在 localStorage 里，会被一起删掉。只需重试，什么都不用清。";
+        if (tries() >= 2) {
+          help += "\n\n多次重试仍失败：请换个网络（WiFi 与手机流量互换）或换个浏览器；\n" +
+            "站点缓存约 10 分钟（GitHub Pages），也可以过一会儿再试。";
+        }
+        setText("boot-watch-help", help);
+        showNode("boot-watch-help", true);
+        showNode("boot-retry", true);
+        showNode("boot-watch", true);
+        var btn = byId("boot-retry");
+        if (btn && !btn.__wired) {
+          btn.__wired = true;
+          btn.onclick = function () {
+            try { sessionStorage.setItem(TRIES_KEY, String(tries() + 1)); } catch (e) {}
+            // replace：死页不留进历史；?r= 让文档本身绕开缓存重新取
+            location.replace(location.pathname + "?r=" + Date.now() + location.hash);
+          };
+        }
+      }
+
+      function slow() {
+        if (booted || failed) return;
+        var box = byId("boot-watch");
+        if (!box) return;
+        box.setAttribute("data-state", "loading");
+        setText("boot-watch-msg",
+          "仍在加载…首次进入需要拉取 90 多个模块文件，网络慢时可能要 10–30 秒。请稍等，不要关闭页面。");
+        showNode("boot-watch", true);
+      }
+
+      // 资源加载失败（503/404/断网）：error 事件打在 script 标签上、没有 message ⇒ 必须 capture 抓
+      window.addEventListener("error", function (e) {
+        if (booted) return;
+        var t = e.target;
+        if (t && t.tagName === "SCRIPT") {
+          fail("脚本加载失败：" + (t.src || "（内联脚本）"));
+          return;
+        }
+        if (e.message) fail("启动出错：" + String(e.message).slice(0, 300));
+      }, true);
+
+      // 兜底：动态 import / Promise 拒绝（只认模块加载类错误，避免误伤）
+      window.addEventListener("unhandledrejection", function (e) {
+        if (booted) return;
+        var r = e.reason;
+        var msg = String((r && r.message) || r || "");
+        if (/import|module|specifier|fetch|network|failed to load/i.test(msg)) {
+          fail("启动出错：" + msg.slice(0, 300));
+        }
+      });
+
+      // 后台标签页定时器会被节流 ⇒ 回前台立即查一次
+      document.addEventListener("visibilitychange", function () {
+        if (!document.hidden) check();
+      });
+
+      tSlow = setTimeout(slow, SLOW_MS);
+      tFail = setTimeout(function () {
+        fail("超过 " + (FAIL_MS / 1000) + " 秒仍未就绪（网络过慢，或有文件加载失败）。");
+      }, FAIL_MS);
+      tPoll = setInterval(check, POLL_MS);
+      check();
+    })();
+  </script>
 </head>
 <body>
 
@@ -77,6 +242,13 @@
        默认隐藏；`F8` 或控制台 `__game.perf(true)` 打开 ✓ -->
   <div id="perf-hud" hidden></div>
   <div id="fatal"></div>
+  <!-- ★ 2026-12-22 启动看门狗横幅：加载超时/失败时由 head 的内联脚本显示，boot 成功自动隐藏。
+       文档流内（与 #fatal 同位），不遮内容；样式与逻辑都在 head。 -->
+  <div id="boot-watch" data-state="loading" hidden>
+    <p id="boot-watch-msg"></p>
+    <button id="boot-retry" type="button" hidden>重试</button>
+    <p id="boot-watch-help" hidden></p>
+  </div>
 
   <!-- ══════════════════════════════════════════════════════════
        ★★★ 2025：**全页面悬浮重置窗**（用户要求）
@@ -679,7 +851,7 @@
                    **当前转化值相对效果封顶的对数进度**（0% = 本轮余额还没长起来，
                    100% = 撞上 effectCap）。它**每次大坍缩都会归零重扫** ✓ -->
             <div class="ring-row">
-              <div class="ring-wrap" id="darkm-ring-wrap">
+              <div class="ring-wrap" id="darkm-ring-wrap" title="当前转化值相对「转化值上限」的对数进度；每次大坍缩后归零重扫">
                 <svg class="ring" viewBox="0 0 100 100" aria-hidden="true">
                   <circle class="ring-track" cx="50" cy="50" r="42" fill="none"></circle>
                   <circle class="ring-fill" id="darkm-ring-fill" cx="50" cy="50" r="42" fill="none"></circle>
@@ -690,7 +862,7 @@
                 <div><span>第二台相变仪</span><b>暗能量 → 暗能量倍率</b></div>
                 <div><span>转速 v2</span><b id="darkm-speed">—</b></div>
                 <div><span>转化效率</span><b id="darkm-eff">—</b></div>
-                <div><span>转化进度</span><b id="darkm-ring-progress">—</b></div>
+                <div><span>距上限（对数）</span><b id="darkm-ring-progress">—</b></div>
               </div>
             </div>
 
@@ -927,7 +1099,7 @@
         <!-- ⚠️ 本面板**不许出现 emoji 字符**（图标只用 HTML 实体）—— dom-smoke 有守卫 ✓ -->
         <div class="tab-panel" id="panel-tangram" hidden>
           <p class="rule">
-            <b>七巧板</b>：与 <b>em8（永恒自动化）</b> 同时解锁 ｜
+            <b>七巧板</b>：与 <b>em8（第 8 次永恒）</b> 同时解锁 ｜
             用板块<b>覆盖</b>正方形三条线的比例换取加成（边 / 点 / 面覆盖都算）
           </p>
           <p class="note" id="tangram-hint"></p>
@@ -989,6 +1161,31 @@
 
           <!-- ★★★ 2026：右侧列三段式（获取 / 托盘 / 控制），互不重叠 ✓ -->
           <div class="tangram-side" id="tg-side">
+            <!-- ★ 2026-12-22：三轴多边形雷达（MiniMax-M4 提案）
+                 虚线 = 覆盖率（线性）｜实心 = 加成进度（对数，mixLog 的真实强度）
+                 数值仍由 #tangram-cov-* 显示；SVG 只做「一眼看出三轴强弱」的图 ✓ -->
+            <div class="tg-radar-box" id="tg-radar-box">
+              <svg class="tg-radar" id="tg-radar" viewBox="0 0 160 150" role="img" aria-label="三轴雷达图">
+                <polygon class="tg-radar-ring" points="80,32 123.3,107 36.7,107"></polygon>
+                <polygon class="tg-radar-ring" points="80,57 101.7,94.5 58.3,94.5"></polygon>
+                <line class="tg-radar-spoke" x1="80" y1="82" x2="80" y2="32"></line>
+                <line class="tg-radar-spoke" x1="80" y1="82" x2="123.3" y2="107"></line>
+                <line class="tg-radar-spoke" x1="80" y1="82" x2="36.7" y2="107"></line>
+                <polygon class="tg-radar-cov" id="tg-radar-cov" points="80,82 80,82 80,82"></polygon>
+                <polygon class="tg-radar-prog" id="tg-radar-prog" points="80,82 80,82 80,82"></polygon>
+                <circle class="tg-radar-dot" id="tg-radar-dot-horz" cx="80" cy="82" r="3"></circle>
+                <circle class="tg-radar-dot" id="tg-radar-dot-vert" cx="80" cy="82" r="3"></circle>
+                <circle class="tg-radar-dot" id="tg-radar-dot-diag" cx="80" cy="82" r="3"></circle>
+                <text class="tg-radar-lab" x="80" y="22" text-anchor="middle">横轴</text>
+                <text class="tg-radar-lab" x="126" y="128" text-anchor="middle">纵轴</text>
+                <text class="tg-radar-lab" x="34" y="128" text-anchor="middle">斜轴</text>
+              </svg>
+              <div class="tg-radar-legend">
+                <span><i class="tg-leg tg-leg-cov"></i>覆盖率</span>
+                <span><i class="tg-leg tg-leg-prog"></i>加成进度</span>
+              </div>
+              <div class="tg-radar-cap" id="tg-radar-cap">还没盖住任何一条轴</div>
+            </div>
             <div class="tangram-tray">
               <div class="tangram-tray-title">巧板托盘</div>
               <div class="tangram-slots">
@@ -1013,13 +1210,13 @@
             <div><span>纵轴 · 右边缘</span><b>免费 ZPE 引擎 10 → <b>1e7</b> 级</b></div>
             <div><span>横轴 · 上边缘</span><b>熵→粒子 10:1 → <b>1:1e16</b></b></div>
             <div><span>斜轴 · 主对角线</span><b>计数频率 每级 +5% → <b>+5e4%</b></b></div>
-            <div><span>说明</span><b>三处读数现在 = 「覆盖 ｜ <b>对数进度</b> ｜ 当前加成」（2026-10-22）</b></div>
+            <div><span>说明</span><b>每轴三读数 = 「覆盖 ｜ 加成进度（对数）｜ 当前加成」</b></div>
           </div>
 
           <h2>拼装挑战</h2>
           <div class="detail" style="margin-bottom:12px">
             <div><span>当前题目</span><b id="tangram-chal-need">—</b></div>
-            <div><span>题目预览</span><b class="dim">已移到右侧「巧板托盘」下方</b></div>
+            <div><span>题目预览</span><b class="dim">点棋盘右上角「看题目」展开</b></div>
             <div><span>进度</span><b id="tangram-chal-progress">—</b></div>
             <div><span>完成</span><b>
               <button class="btn btn-small" id="tg-chal-confirm" style="width:auto">确认完成</button>
@@ -1031,7 +1228,7 @@
             <b>已实装</b>：七块可<b>自由拖拽</b>（可拖出边框/目标，松手吸附 0.2 格，拖拽中 R 旋转 / F 翻转，绕自身中心）；
             拖丢/找不到时点「重置棋盘」——七块会回到左侧 4×4 加成区，铺满三轴，不叠不丢；
             左下是摆位原点；右上角是三条加成轴的交点（加成原点，不画标记）；
-            概率获取（2% + 保底）与足量兑换；<b>6 档 × 6 关</b>拼装挑战（每次永恒换一批题目顺序）。
+            概率获取（2% + 保底）与足量兑换；<b>6 档 × 6 关</b>拼装挑战（题目顺序进入时定一次，随时空层重置）。
             设计与实装清单见 <b>docs/TANGRAM.md</b>
           </p>
 
@@ -1075,7 +1272,7 @@
 
           <div id="eternity-content">
             <p class="rule">
-              无限点 <b id="eternity-need-inline">1.00e280</b> → <b>永恒</b>（手动触发）｜永恒点 = <b>5^(log10(IP)/308 − 0.7)</b>
+              无限点 <b id="eternity-need-inline">1.78e308</b> → <b>永恒</b>（手动触发）｜永恒点 = <b>5^(log10(IP)/308 − 0.7)</b>
               <span id="eternity-progress"></span>
             </p>
             <div class="detail" style="margin-bottom:12px">
@@ -1087,7 +1284,7 @@
               <button class="btn zone" id="btn-eternity" style="--zone:var(--eternity)" disabled>
                 <div class="btn-row">
                   <span class="btn-name">永恒</span>
-                  <span class="btn-lv" id="eternity-status">需要 1e308.25 无限点</span>
+                  <span class="btn-lv" id="eternity-status">需要 1.78e308 无限点</span>
                 </div>
                 <div class="btn-desc">重置 ∞ 层及以下 → 获得永恒点（公式同 AD）</div>
               </button>
@@ -1107,7 +1304,7 @@
                  没有对应的开标签 ⇒ 浏览器会把它当成一个空段落丢在正文里。
                  已并进上一段（与之前 v9 那次同一类结构 bug ✗） -->
             <p class="note">
-            永恒后解锁<b>暗物质</b>，并接进<b>全局加成</b>（已实装：a 区加法项 + 第二台相变仪）。
+            第 4 次永恒（em4）解锁<b>暗物质</b>，并接进<b>全局加成</b>（已实装：a 区加法项 + 第二台相变仪）。
             </p>
 
             <!-- ══════════ 永恒升级（设计稿 33~35 行）══════════ -->
@@ -1129,7 +1326,7 @@
               </div>
             </div>
             <p class="note">
-              价格 <b>1 → 5 → 25 → 125 …</b>（每买一次 ×5），效果 <b>5^等级</b> 乘在
+              价格从 <b>1</b> 起分段上涨（前期每级 ×5，价格越高涨得越快），效果 <b>5^等级</b> 乘在
               <b>最终获得的永恒点</b>上。永恒升级<b>不随永恒重置</b>。
             </p>
 
@@ -1138,7 +1335,6 @@
             <div class="ms-list" id="eternity-milestone-list"></div>
             <p class="note">
               按<b>永恒次数</b>逐条解锁（第 N 次永恒 ⇒ 前 N 条一起生效），<b>永不重置</b>。
-              标着「待实装」的条目已经登记、但机制本体还没做（原因见条目内说明）。
             </p>
 
             <p class="note">
@@ -1160,23 +1356,8 @@
 
 
 
-<script>
-  // 模块加载失败时给明确提示（老浏览器 / 双击打开）
-  window.addEventListener("error", (e) => {
-    const msg = String(e.message || "");
-    if (msg.includes("import") || msg.includes("module") || msg.includes("specifier")) {
-      const el = document.getElementById("fatal");
-      el.style.display = "block";
-      el.textContent =
-        "模块加载失败：\n" + msg + "\n\n" +
-        "最常见的原因：你是双击 index.html 打开的。\n" +
-        "file:// 协议下浏览器会拦掉 ES 模块。\n\n" +
-        "正确做法：\n" +
-        "  node serve.mjs       然后开 http://127.0.0.1:8321/\n" +
-        "  或者在 VSCode 里按 F5";
-    }
-  }, true);
-</script>
+<!-- 原「模块加载失败」window error 监听已并入 head 的启动看门狗
+     （额外覆盖资源 503、超时与重试；file:// 双击提示保留）。运行时错误仍由 main.js 写 #fatal。 -->
 
 <button id="neko-fullscreen" type="button" hidden>全屏</button>
 
