@@ -16,6 +16,16 @@
  */
 import Decimal from "../dist/break_eternity.esm.js";
 
+/**
+ * ★ 2026-12-22：尾数四舍五入后**进位到 10**（如 9.9999998.toFixed(2) = "10.00"）⇒ 归一化：
+ *   尾数取 1、指数 +1（`10.00e7` → `1.00e8`；双 e 的 `e10e7` → `e1e8`）。
+ *   以前 3 处科学计数分支都没处理 ⇒ 6.36556564726529e99999998 显示成 `e10e7` ✗
+ *   返回 [尾数字符串, 指数]。
+ */
+function carryMantissa(mantStr, exp, places) {
+  return Number(mantStr) >= 10 ? [(1).toFixed(places), exp + 1] : [mantStr, exp];
+}
+
 /** 尾数去尾零：`1.00` → `1`，`1.20` → `1.2`（只作用于 e 前面的部分） */
 function trimMantissa(s) {
   const i = s.indexOf("e");
@@ -43,7 +53,8 @@ function fmtExponent(exp) {
     const n = exp.toNumber();                  // <1e6 ⇒ 精确到整数足够
     const e = Math.floor(Math.log10(n));
     const mant = n / Math.pow(10, e);
-    return `${trimMantissa(mant.toFixed(2))}e${e}`;
+    const [m, ee] = carryMantissa(mant.toFixed(2), e, 2);
+    return `${trimMantissa(m)}e${ee}`;
   }
   return trimMantissa(sci(exp));               // exp 本身也可能是双 e（极端值）
 }
@@ -72,7 +83,8 @@ export function fmt(value, places = 2) {
 
   const exp = Math.floor(L.toNumber());
   const mant = d.div(Decimal.pow(10, exp)).toNumber();
-  return trimMantissa(`${mant.toFixed(places)}e${exp}`);
+  const [m, e] = carryMantissa(mant.toFixed(places), exp, places);
+  return trimMantissa(`${m}e${e}`);
 }
 
 /**
@@ -92,7 +104,8 @@ export function sci(value) {
 
   const exp = Math.floor(L.toNumber());
   const mant = d.div(Decimal.pow(10, exp)).toNumber();
-  return `${mant.toFixed(2)}e${exp}`;
+  const [m, e] = carryMantissa(mant.toFixed(2), exp, 2);
+  return `${m}e${e}`;
 }
 
 /** 倍率格式化（`×1.00e308`）—— 大数也走 `sci` 的规范格式 */

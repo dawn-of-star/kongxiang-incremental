@@ -1229,7 +1229,17 @@ console.log();
       && sci(new Decimal("1e100001")) === "e1e5"
       && sci(new Decimal("1e1000000")) === "e1e6"
       && fmt(1000000) === "1e6"
-      && fmt(new Decimal("1e100001")) === "e1e5";
+      && fmt(new Decimal("1e100001")) === "e1e5"
+      // ★ 2026-12-22：尾数进位（9.999… → 10.00）必须归一成 1e(X+1)，不得出现 `10e7` / `e10e7` / `10.00e7`
+      && sci(new Decimal("9.999e7")) === "1.00e8"
+      && fmt(new Decimal("9.999e7")) === "1e8"
+      && fmt(9999995) === "1e7"
+      && sci(new Decimal("9.9999e99999")) === "1.00e100000"
+      && fmt(new Decimal("9.999e99999")) === "1e100000"
+      && fmt(new Decimal("1e1e8")) === "e1e8"
+      && fmt(new Decimal("6.36556564726529e99999998")) === "e1e8"
+      && fmt(new Decimal("9.999e99999999")) === "e1e8"
+      && fmt(new Decimal("1e9999999.99")) === "e1e7";
     return {
       ok,
       detail: ok
