@@ -449,9 +449,17 @@ export function epMultAffordableIn(level, poolDecimal, priceFn = epMultPriceAt) 
     let lo = 0;
     let hi = kUB;
     let guard = 0;
-    while (epMultCostSum(n, hi).lte(pool) && guard++ < 64) { lo = hi; hi *= 2; }
+    while (guard++ < 64) {
+      if (!Number.isFinite(hi) || !epMultCostSum(n, hi).lte(pool)) break;
+      lo = hi; hi *= 2;
+    }
+    // ⚠️ 2026-12-22：池子到 ee 级（如用户档 EP=ee41）时 kUB 可能 > 2^53；
+    //   此时 `floor((lo+hi)/2)` 会因 Number 精度变成 lo 或 hi 本身，
+    //   若比较不通过则 `hi = mid` 不缩小 ⇒ **死循环、页面卡死**。
+    //   达到浮点分辨率（相邻可表示数）就停：相对误差 < 1e-15，远小于玩法所需精度。
     while (hi - lo > 1) {
       const mid = Math.floor((lo + hi) / 2);
+      if (mid <= lo || mid >= hi) break;
       if (epMultCostSum(n, mid).lte(pool)) lo = mid;
       else hi = mid;
     }

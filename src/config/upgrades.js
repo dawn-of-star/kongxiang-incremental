@@ -13,10 +13,18 @@ import { spaceDu9Mult } from "../space/core.js";
 export const TRANSMUTER_IP = { coeff: 0.5, cap: 100 };
 export function transmuterIpMult(state) {
   if (!hasCollapse(state, "cm5")) return 1;
-  // ★ 数值约定 #3：IP 可以 >1e308 ⇒ 用 Decimal，安全的地方才降级
+  // ★ 数值约定 #3：IP 可以 >1e308 ⇒ 用 Decimal，安全的地方才降级。
+  //   2026-12-22：旧写法 `Math.log10(1 + ip)` 先把 Decimal 隐式降成 Number：
+  //   IP 到 e1e308 以上会变成 Infinity/NaN（实测 ee45 时直接 NaN）⇒ NaN 经
+  //   `conversion().output → particleGain → matter` 污染整条生产链。
+  //   这里用 Decimal.log10，并在降级前先判「是否已经到 cap」；
+  //   达到 cap（log10 >= (cap−1)/coeff = 198）后不再把巨大对数值转 Number。
   const ip = new Decimal(state?.infinityPoints ?? 0).max(0);
-  const v = 1 + TRANSMUTER_IP.coeff * Math.log10(1 + ip);
-  return Math.min(v, TRANSMUTER_IP.cap);
+  const log = ip.add(1).log10();
+  if (!log.isFinite()) return TRANSMUTER_IP.cap;
+  const capAt = (TRANSMUTER_IP.cap - 1) / TRANSMUTER_IP.coeff;
+  if (log.gte(capAt)) return TRANSMUTER_IP.cap;
+  return Math.max(1, Math.min(TRANSMUTER_IP.cap, 1 + TRANSMUTER_IP.coeff * log.toNumber()));
 }
 
 /** ⑧ 游玩时间的全局加成（对数 ⇒ 次线性；字段缺失时返回 1 ✓ 安全） */
@@ -251,4 +259,3 @@ export const VOID_UPGRADES = {
 // ══════════════════════════════════════════════════════════
 // 6 个 ZPE 里程碑（阈值触发，永久）
 // ══════════════════════════════════════════════════════════
-

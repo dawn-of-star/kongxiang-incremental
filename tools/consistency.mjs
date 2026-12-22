@@ -80,7 +80,7 @@ import { fmt, sci } from "../src/format.js";
 // ★★★ 2026-12-18：永恒前公式 memo 断言（同一 epoch 命中 == 外部无缓存直算；见文件末尾）
 import { withMemo, memoEpoch } from "../src/memo.js";
 import { zpeMultiplier, darkEnergyMultiplier, countFreqAddTerm } from "../src/formulas.js";
-import { engineBonusMult, effectiveEngineLevel, zpeEngineMultBonus, zpeEngineAddBonus, zpeEngineProdMult, dreamUpgradeEffects, effectiveDarkEnergyLog10Of, COLLAPSE_MILESTONES, ENGINE_MECH, hasCollapse } from "../src/config.js";
+import { engineBonusMult, effectiveEngineLevel, zpeEngineMultBonus, zpeEngineAddBonus, zpeEngineProdMult, dreamUpgradeEffects, effectiveDarkEnergyLog10Of, COLLAPSE_MILESTONES, ENGINE_MECH, hasCollapse, transmuterIpMult } from "../src/config.js";
 
 const D = (v) => new Decimal(v);
 const pad = (s, n) => String(s).padEnd(n);
@@ -1138,6 +1138,52 @@ console.log();
           + ` ⇒ 池越大买越多、且**不再钉在 Lv59** ✓`
         : `异常：${bad.map((r) => `${r.p} 探针${r.probe}/实买${r.got}/买得起${r.affordable}`).join("｜")}`
           + `｜单调增长=${grows}｜不再钉死=${notPinned}(${rows[3].got})`,
+    };
+  });
+
+  // 2026-12-22：真实用户档（IP=ee45）暴露的两个「超大数值」问题
+  check("★ 超大 IP：cm5 的相变仪增幅用 Decimal 对数，不产生 NaN 污染生产链", () => {
+    const s = newState();
+    s.infinityPoints = D("ee45");
+    s.bigCrunchCount = D(5);                 // cm5 已达成（at=5）
+    const mult = transmuterIpMult(s);
+    const out = conversion(s).output;
+    const ok = mult === 100 && out.isFinite() && out.gt(0) && out.lt(1e9);
+    return {
+      ok,
+      detail: ok
+        ? `IP=ee45 ⇒ 增幅 ${mult}（封顶 100）、conversion.output 有限（${String(out)}）✓`
+        : `IP=ee45 ⇒ 增幅 ${String(mult)}、output=${String(out)}（不得 NaN/Infinity）`,
+    };
+  });
+
+  check("★ 超大 IP：ipDouble 买满探针走闭式 + 保留 20k 封顶，不再 O(k) 卡死", () => {
+    const pool = D("e3.61e44");              // 用户档量级（IP = 10^3.61e44）
+    const t0 = performance.now();
+    const k = ipDoubleAffordableIn(0, pool);
+    const cost = ipDoubleCostFor({ ipDoubleLevel: D(0) }, k);
+    const ms = performance.now() - t0;
+    const ok = k === 20000 && cost.isFinite() && cost.lte(pool) && ms < 100;
+    return {
+      ok,
+      detail: ok
+        ? `k=${k}（保留 20000 应用层封顶）、总价有限且 ≤ 池子、耗时 ${ms.toFixed(2)}ms ✓`
+        : `k=${k}、cost=${String(cost)}、耗时 ${ms.toFixed(2)}ms（要求 k=20000 且 <100ms）`,
+    };
+  });
+
+  check("★ 超大 EP：epMult / 暗物质买满探针到 ee 级不再二分死循环", () => {
+    const pool = D("ee41.65");               // 用户档 EP 量级（10^10^41.65）
+    const t0 = performance.now();
+    const kEp = epMultAffordableIn(1639, pool);
+    const kDm = darkMatterAffordableIn(0, pool);
+    const ms = performance.now() - t0;
+    const ok = Number.isFinite(kEp) && kEp > 1e40 && Number.isFinite(kDm) && kDm > 1e40 && ms < 200;
+    return {
+      ok,
+      detail: ok
+        ? `EP=ee41.65 ⇒ epMult 可买 ${kEp.toExponential(2)} 级、暗物质可买 ${kDm.toExponential(2)} 个；耗时 ${ms.toFixed(1)}ms ✓`
+        : `epMult=${String(kEp)}、暗物质=${String(kDm)}、耗时 ${ms.toFixed(1)}ms（必须有限且 <200ms，禁止死循环）`,
     };
   });
 

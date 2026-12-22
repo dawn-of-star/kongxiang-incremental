@@ -174,6 +174,34 @@ export function ipDoublePriceAt(level, kneeMult = 1) {
 }
 
 /**
+ * 从 `level` 起连续买 `count` 级的**总价**（分段等比闭式，O(1)）。
+ * 与 `ipDoublePriceAt` 共用同一套分段：0 级首价 1，1..29 级 `10^(n-1)`，
+ * 30 级起 `10^(thr + (n-30)·10)`（`thr = 31/kneeMult`）。
+ */
+export function ipDoubleCostSum(level, count, kneeMult = 1) {
+  let lv = Math.max(0, Number(level) || 0);
+  let left = Math.max(0, Math.floor(Number(count) || 0));
+  if (!(left > 0)) return new Decimal(0);
+  const inc = IP_DOUBLE_AD.purchasesAtIncrease;
+  let total = new Decimal(0);
+  if (lv === 0) { total = total.add(1); lv = 1; left -= 1; }
+  if (left > 0 && lv < inc) {
+    const take = Math.min(left, inc - lv);
+    // lv..lv+take−1 的价格是 10^(lv−1) .. 10^(lv+take−2)
+    total = total.add(new Decimal(10).pow(lv - 1).mul(new Decimal(10).pow(take).sub(1)).div(9));
+    lv += take; left -= take;
+  }
+  if (left > 0) {
+    const KNEE = Math.max(1, Number(kneeMult) || 1);
+    const thr = IP_DOUBLE_AD.costIncreaseThreshold.log10().toNumber() / KNEE;
+    const firstLog = thr + (lv - inc) * 10;
+    const first = new Decimal(10).pow(firstLog);
+    total = total.add(first.mul(new Decimal(10).pow(10 * left).sub(1)).div(1e10 - 1));
+  }
+  return total;
+}
+
+/**
  * ★★★ 2025 终稿（用户裁定 **方案甲**）：**引擎等级对「量子加成」的乘数**。
  *
  *   ── 形状：与「引擎累计价」同速（不是与等级同速）──
@@ -201,70 +229,22 @@ export function ipDoublePriceAt(level, kneeMult = 1) {
  */
 export function ipDoubleAffordableIn(level, poolDecimal, kneeMult = 1) {
   const lv0 = Math.max(0, Number(level) || 0);
-  // ⚠️ 2026：ipDouble 的 knee 奖励（d6 全清 ×3）**尚未接** —— 这两个函数没有 state 形参，
-  //   硬塞会 ReferenceError ✗ 要接必须先改签名（会连锁到 6 个以上调用点）⇒ 记入 TODO ✓
-  const inc = IP_DOUBLE_AD.purchasesAtIncrease;
-  // ★ `costCap` 已删除（用户裁定）⇒ 这里不再读它 ✓
   const pool = poolDecimal instanceof Decimal ? poolDecimal : new Decimal(poolDecimal ?? 0);
   if (!pool.gte(ipDoublePriceAt(lv0, kneeMult))) return 0;
-
-  /**
-   * ★★★ 2025 修正（用户报「永恒增幅价格消耗不对」后连带排查）：
-   *   原来第 1 段是「**解析上界直接当答案**，只在买不起时才逐级回退」——
-   *   而 `Math.floor` 的上界在浮点边界上会**低于真值**，回退循环只会往下调
-   *   ⇒ 永远找不到真值。实测：池 1e30 时探针说 30 级，**逐级真值只能买 25 级** ✗
-   *   （而且第一段还被 `inc` 级封顶 ⇒ 上界一旦低于真值就直接错）
-   *   ⇒ 现在两段都用**同一套**：解析上界（`ceil` + 缓冲 ⇒ 只高估）＋ **逐级核减到真值** ✓
-   *      逐级核减是 O(k) 的真价累加，而 k ≤ 几百 ⇒ 开销可忽略
-   */
-  const countFrom = (startLv, avail) => {
-    if (!avail.gte(ipDoublePriceAt(startLv))) return { n: 0, spent: new Decimal(0) };
-    // ① 解析上界（把序列当纯等比，首项 A = 本级价/10、比值 10）
-    //    ⚠️ 必须 `ceil` + 缓冲：让"上界只会**高估**"这条前提真的成立 ✓
-    const A = ipDoublePriceAt(startLv).div(10);
-    let kUB = A.gt(0) ? Math.ceil(avail.mul(9).div(A).add(1).log10().toNumber()) + 2 : 0;
-    if (!Number.isFinite(kUB) || kUB < 1) kUB = 1;
-    kUB = Math.max(1, Math.min(kUB + 2, 20000));   // 硬上限：防极端池子撑爆循环（**不是**机制上限）
-    // ② 逐级核减（真价累加）⇒ 精确的那个 n
-    let spent = new Decimal(0);
-    let n = 0;
-    for (let i = 0; i < kUB; i++) {
-      // ★ `costCap` 已删 ⇒ 这里**不再取 min**（那正是把可买级数钉在 Lv59 的东西之一）✓
-      const p = ipDoublePriceAt(startLv + i);
-      if (spent.add(p).gt(avail)) break;
-      spent = spent.add(p);
-      n++;
-    }
-    return { n, spent };
-  };
-
-  let lv = lv0;
-  let left = pool;
-  let total = 0;
-  // ── 第 1 段：门槛以下（池子被 `costIncreaseThreshold` 截断，照抄 AD 的 clampMax）──
-  if (lv < inc) {
-    const usable = Decimal.min(left, IP_DOUBLE_AD.costIncreaseThreshold);
-    const r = countFrom(lv, usable);
-    const take = Math.min(r.n, inc - lv);
-    total += take;
-    lv += take;
-    // 扣掉这一段真花的钱（`costFor` 口径与购买函数一致 ✓）
-    if (take > 0) left = left.sub(ipDoubleCostFor({ ipDoubleLevel: lv - take }, take));
+  // 2026-12-22 性能修复：原实现逐级循环（最多 20000 次 Decimal.pow），
+  //   `autoIpDouble` 每 250ms 调用一次 ⇒ 离线 90 轮要 6.5s（Node）/ 浏览器更久，
+  //   读档像卡死；且内部 `ipDoublePriceAt` 全都没传 kneeMult，和 `ipDoubleCostFor`
+  //   的扣款口径不一致（GLM 审计 L3）。
+  // 现在：保留「每次最多 20000 级」这个既有应用层封顶，用闭式总价二分求最大 k
+  //   （~15 次 O(1)），并全程传 kneeMult ⇒ 探针 == 扣款；不再有 O(k) 循环。
+  let hi = 20000;
+  if (ipDoubleCostSum(lv0, hi, kneeMult).lte(pool)) return hi;
+  let lo = 0;
+  while (lo < hi) {
+    const mid = lo + Math.floor((hi - lo + 1) / 2);
+    if (ipDoubleCostSum(lv0, mid, kneeMult).lte(pool)) lo = mid; else hi = mid - 1;
   }
-  // ── 第 2 段：陡指数，直到价格撞封顶 ──
-  //   ⚠️⚠️ 2025 修 bug（用户报「IP 超过 e308.25 后没法买满」）：
-  //     原来这里是 `if (… && ipDoublePriceAt(lv).lt(cap)) { … total += Math.min(r.n, beforeCap) }`
-  //     —— 两个截断叠在一起：
-  //       ① 价格 ≥ cap ⇒ **整段跳过**（价格在 Lv59 到 cap ⇒ 从 Lv59 起恒返回 59）✗
-  //       ② `beforeCap` 又把级数按"cap 之前的等比段长度"截一次 ✗
-  //     ⇒ 实测池 1e5000 也只买到 Lv59、且只花掉极小一部分。
-  //   ⇒ 现在价格**封顶成平台**（`ipDoublePriceAt` 里 `min(cap)`）⇒ 不再需要任何截断：
-  //     `countFrom` 的逐级核减会自然地在"钱花完"处停下 ✓
-  if (lv >= inc && left.gte(ipDoublePriceAt(lv))) {
-    const r = countFrom(lv, left);
-    total += r.n;
-  }
-  return total;
+  return lo;
 }
 
 /**
@@ -286,15 +266,7 @@ export function ipDoubleCostFor(state, k) {
   const n = Math.max(0, Number(k) || 0);
   if (n <= 0) return new Decimal(0);
   const lv = Math.max(0, Number(state?.ipDoubleLevel ?? 0) || 0);
-  let total = new Decimal(0);
-  for (let i = 0; i < n; i++) {
-    // ⚠️⚠️ 2025 修 bug（两步）：原来这里有 `if (c.gte(cap)) break;` ⇒ 总价半路截断 ✗
-    //   后来我改成"平台"（`min(cap)`）⇒ **仍然被钉住**（池 < 1e320 时一级都买不了）✗
-    //   ⇒ `costCap` 现已**彻底删除**：价格不封顶，逐级累加**真价**，
-    //     与 `ipDoubleAffordableIn` 完全同源 ✓
-    total = total.add(ipDoublePriceAt(lv + i, rewardIpDoubleKneeMult(state)));
-  }
-  return total;
+  return ipDoubleCostSum(lv, n, rewardIpDoubleKneeMult(state));
 }
 
 /** 铸币等级上限（**档位闸门**：大坍缩次数 × 每档放行级数） */
@@ -432,5 +404,4 @@ export function quantumToIPGain(state) {
  *      「无限增幅开局买不了？…打破无限本身也要 128 点」⇒ 10 点开局确实难凑 ✗
  *   ⚠️ 门槛之后仍是 AD 的 `门槛 × 1e10^超出`（用户：「后续的阈值我不管你，因为符合预期」）✓
  */
-
 

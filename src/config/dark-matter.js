@@ -325,8 +325,12 @@ function affordableLarge(n, pool, kEst) {
   guard = 0;
   while (darkMatterCostSum(n, hi).lte(pool) && guard++ < 64) { lo = hi; hi *= 2; }
   // ③ 二分到相邻
+  // ⚠️ 2026-12-22：池子到 ee 级（用户档 EP=ee41）时 k 会超过 2^53；Number 的
+  //   `floor((lo+hi)/2)` 可能等于 lo/hi 本身 ⇒ `hi = mid` 不再缩小，死循环卡死页面。
+  //   到浮点分辨率即停（相对误差 < 1e-15，对「可买几个」的显示无影响）。
   while (hi - lo > 1) {
     const mid = Math.floor((lo + hi) / 2);
+    if (mid <= lo || mid >= hi) break;
     if (darkMatterCostSum(n, mid).lte(pool)) lo = mid;
     else hi = mid;
   }
