@@ -14,7 +14,7 @@ import {
 } from "../src/config.js";
 import { doEternity, startSpaceChallenge, tick } from "../src/engine.js";
 import { doClick } from "../src/engine/actions.js";
-import { autoBuySpaceDu, buySpaceUpgrade, spaceUpgradeCost } from "../src/space/upgrades.js";
+import { autoBuySpaceDu, buySpaceUpgrade, spaceAffordableLevels, spaceUpgradeCost } from "../src/space/upgrades.js";
 import {
   SPACE_UNLOCK_EP, spaceSeFromIp, spaceStRate, spaceChallengePower, spaceApplyFinalGain,
   enterSpaceChallenge, exitSpaceChallenge, spaceTick, spaceLevel,
@@ -24,7 +24,11 @@ import { tangramPassiveIpGain } from "../src/tangram/passive.js";
 import { tangramConvRateMult, tangramCountFreqMult } from "../src/tangram/bonus.js";
 import { countFreqAddTerm } from "../src/formulas/global.js";
 import { dreamCoefficient } from "../src/formulas/core.js";
-import { spaceProgressPercent, spaceViewState } from "../src/space/view.js";
+import {
+  spaceEffectNow, spaceFormulaText, spaceGoalView, spaceLadderView, spaceProgressPercent,
+  spaceRadarView, spaceSeView, spaceStRateView, spaceViewState,
+} from "../src/space/view.js";
+import { polar, polygonPoints, radialPoints, ringSegmentPath } from "../src/space/polygon.js";
 
 const D = (x) => new Decimal(x);
 let fails = 0;
@@ -666,6 +670,109 @@ console.log("=".repeat(96));
     off.isFinite() && on.isFinite() && on.gt(off)
       && on.div(off).gt("1e300"),
     `无du11=${off.toString()}｜有du11=${String(on).slice(0, 22)}｜比值≈${on.div(off).toExponential(3)}`);
+}
+
+// ── 多边形 UI 的数据投影 / 可买级数 / 几何（M4 提案，lead 合并回归） ──────
+{
+  const cases = ["0", "1", "3", "10", "100", "1e6", "1e25"];
+  let allOk = true;
+  const detail = [];
+  for (const bal of cases) {
+    for (const id of ["du1", "du4", "du6"]) {
+      const probe = newState();
+      probe.eternityPoints = D("1e1200");
+      probe.pageUnlocked.space = true;
+      probe.space.se = D(bal);
+      const want = spaceAffordableLevels(probe, id);
+      let bought = 0;
+      while (bought < 5000 && buySpaceUpgrade(probe, id).ok) bought++;
+      const atMax = !buySpaceUpgrade(probe, id).ok;
+      const ok = want === bought && atMax;
+      if (!ok) allOk = false;
+      detail.push(`${id}@${bal}=${want}/${bought}`);
+    }
+  }
+  ck("UI 可买级数 == 实际连买（du1/du4/du6 × 7 档余额，下一级必失败）", allOk, detail.slice(0, 6).join("｜") + " …");
+
+  const zero = newState();
+  zero.pageUnlocked.space = true;
+  const noRepeat = ["du1", "du2", "du3", "du4", "du5", "du6"].map((id) => spaceAffordableLevels(zero, id));
+  const singles = ["du7", "du9", "du11"].map((id) => spaceAffordableLevels(zero, id));
+  const deferred = ["du8", "du10"].map((id) => spaceAffordableLevels(zero, id));
+  const huge = newState();
+  huge.pageUnlocked.space = true;
+  huge.space.upgrades.du1 = 1e6;
+  huge.space.se = D("1e200000");
+  const hn = spaceAffordableLevels(huge, "du1");
+  ck("UI 可买级数边界：零余额/单次/暂缓为 0；大等级仍安全整数",
+    noRepeat.every((n) => n === 0) && singles.every((n) => n === 0) && deferred.every((n) => n === 0)
+      && Number.isSafeInteger(hn) && hn > 0,
+    `零余额=${noRepeat.join("/")}｜单次=${singles.join("/")}｜暂缓=${deferred.join("/")}｜大等级可买=${hn}`);
+}
+
+{
+  const s = newState();
+  s.pageUnlocked.space = true;
+  s.eternityPoints = D("1e2400");
+  s.space.upgrades = { du1: 32, du2: 30, du3: 18, du4: 12, du5: 25, du6: 9, du7: true };
+  s.space.se = D("1e6");
+  s.space.st = D("2e5");
+  s.quantum = D(100);
+  const radar = spaceRadarView(s);
+  const ladder = spaceLadderView(s);
+  const goal = spaceGoalView(s);
+  const full = spaceStRateView(s);
+  ck("多边形投影：六边形 6 轴 / 五边形 5 点 / 目标环 6 段，且与公式同源",
+    radar.axes.length === 6 && ladder.nodes.length === 5 && goal.segments.length === 6
+      && radar.maxRef === Math.max(...radar.axes.map((a) => a.ref))
+      && Math.abs(goal.frac * 100 - spaceProgressPercent(D("1e2400"))) < 1e-12
+      && goal.segments.slice(0, 3).every((v) => v === 1) && goal.segments.slice(3).every((v) => v === 0)
+      && ladder.nodes.find((n) => n.id === "du7").status === "owned"
+      && ladder.nodes.find((n) => n.id === "du8").status === "deferred"
+      && ladder.nodes.find((n) => n.id === "du9").status === "ready"
+      && ladder.nodes.find((n) => n.id === "du11").status === "ready",
+    `轴=${radar.axes.length}｜maxRef=${radar.maxRef}｜段=${goal.segments.join(",")}`
+      + `｜阶梯=${ladder.nodes.map((n) => `${n.id}:${n.status}`).join(" ")}`);
+  ck("挑战对照：普通状态下 rateIn = sqrt(rateFull)（不能把全额误标为挑战内）",
+    full.rate.eq(full.rateFull) && full.rateIn.sub(full.rateFull.pow(0.5)).abs().div(full.rateIn).lt(1e-12),
+    `全额=${full.rateFull}｜挑战内=${full.rateIn}`);
+  const f = spaceFormulaText();
+  ck("UI 公式文案：ST 写明 max(10,gm)，系数来自 SPACE_DESIGN，当前效果来自 helper",
+    f.st.includes("max(10") && f.se.includes("/40") && f.st.includes("0.01") && f.challenge.includes("0.5")
+      && spaceEffectNow(s, "du1").startsWith("当前 ×") && spaceEffectNow(s, "du7").includes("已解锁")
+      && spaceEffectNow(s, "du8") === "",
+    `ST=${f.st}｜du1=${spaceEffectNow(s, "du1")}｜du11=${spaceEffectNow(s, "du11")}`);
+  s.space.st = D("2e5");
+  s.space.upgrades.du11 = true;
+  const floor1 = spaceEffectNow(s, "du11");
+  s.space.st = D("1e6");
+  const floor2 = spaceEffectNow(s, "du11");
+  s.space.upgrades.du9 = true;
+  s.quantum = D(1e9);
+  const qBefore = spaceEffectNow(s, "du9");
+  s.quantum = D(100);
+  const qAfter = spaceEffectNow(s, "du9");
+  ck("动态效果读数：du11 随 ST、du9 随量子变化（不被等级缓存冻住）",
+    floor1 !== floor2 && qBefore !== qAfter && floor2.includes("0.930") && qBefore.includes("×10.00"),
+    `du11 ${floor1}→${floor2}｜du9 ${qAfter}→${qBefore}`);
+}
+
+{
+  const pts = polygonPoints(100, 100, 60, 6).split(" ").map((p) => p.split(",").map(Number));
+  const inBox = pts.every(([x, y]) => x >= 0 && x <= 200 && y >= 0 && y <= 200);
+  const top = pts[0];
+  const zero = radialPoints(100, 100, 60, [0, 0, 0, 0, 0, 0]);
+  const one = radialPoints(100, 100, 60, [1, 1, 1, 1, 1, 1]);
+  const full = ringSegmentPath(0, 6, { cx: 100, cy: 100, rOut: 94, rIn: 62 });
+  const half = ringSegmentPath(0, 6, { cx: 100, cy: 100, rOut: 94, rIn: 62, t0: 0.07, t1: 0.5 });
+  const none = ringSegmentPath(0, 6, { cx: 100, cy: 100, rOut: 94, rIn: 62, t0: 0.07, t1: 0.07 });
+  const p = polar(100, 100, 82, 30);
+  ck("多边形几何：六点全在 viewBox、12点起、零半径退化/满半径贴外圈、环段可空可满",
+    pts.length === 6 && inBox && Math.abs(top[0] - 100) < 0.01 && Math.abs(top[1] - 40) < 0.01
+      && zero.split(" ").every((q) => q === "100,100") && one === polygonPoints(100, 100, 60, 6)
+      && full.startsWith("M") && full.endsWith("Z") && half.length < full.length && none === ""
+      && p.x > 100 && p.y > 100,
+    `首点=(${top[0]},${top[1]})｜零半径=${zero.split(" ").length}点｜环段 满/半/空=${full.length}/${half.length}/${none.length}`);
 }
 
 console.log();

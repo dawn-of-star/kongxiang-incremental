@@ -1,0 +1,286 @@
+/* ══════════════════════════════════════════════════════════════════════
+   amoled-space.css —— 空间膨胀页面的**多边形 + 可读性**覆盖层（第四层）
+
+   ⚠️ 叠加层：接在 amoled.css → amoled-next.css → amoled-next2.css 之后。
+      只写 `#panel-space` 作用域内的 `.space-*` / `.sp-*`（SVG 形状）选择器，
+      **不改任何 DOM / id / class**，也不碰其它页面。
+
+   ── 为什么是这三个多边形（形状由数据决定，不是装饰）──────────────────
+     · 六边形雷达 = du1~du6（可重复的 SE 复购**正好 6 条** ⇒ 6 个轴）
+     · 五边形阶梯 = du7~du11（ST 单次**正好 5 条** ⇒ 5 个顶点）
+     · 六边形环   = 目标进度（1e1200 → 1e3600 = 2400 个数量级，均分 6 段）
+   ── 颜色语义（沿用现有 AMOLED v3 令牌）──────────────────────────────
+     · SE = 青 #26c6da（= 页面原有的 --space）
+     · ST = 紫 #b388ff（= ZONES.darkmatter / de 那一格的紫，已在全站图例里）
+     · 可买 = 全站 `.btn.affordable` 的蓝边 + 外发光（这一版才真正接上）
+     · 已购 / 暂缓 / 差 ST 只用**亮度与线型**区分，不引入新色相
+
+   ── 硬约束 ──────────────────────────────────────────────────────────
+     · 纯黑底保留；不引外部字体 / 图片 / 网络资源
+     · 不给 .tabs / .card / .wrap / .col 加 overflow（会裁掉浮出层）
+     · 动效只在小面积；prefers-reduced-motion 下全部停摆
+   ══════════════════════════════════════════════════════════════════════ */
+
+#panel-space {
+  --sp-se: #26c6da;
+  --sp-st: #b388ff;
+  --sp-ok: #64dd17;
+  --sp-dim: #2a2a34;
+  --sp-ink: var(--nx-ink, #e9e9f2);
+  --sp-ink-2: var(--nx-ink-2, #9a9aac);
+  --sp-ink-3: var(--nx-ink-3, #62626f);
+  --sp-ink-4: var(--nx-ink-4, #3c3c47);
+  --sp-surface: var(--nx-surface-0, #08080c);
+  --sp-line: var(--nx-line, #1e1e28);
+}
+
+/* ══════════════ 01 · 页头：标题 + 规则 chip + 双货币 ══════════════ */
+.space-head { gap: 16px; margin-bottom: 12px; }
+.space-intro { min-width: 300px; flex: 1 1 560px; }
+.space-intro .rule { margin-bottom: 8px; }
+
+.space-chips {
+  display: flex; flex-wrap: wrap; gap: 6px;
+  list-style: none; margin: 0 0 8px; padding: 0;
+}
+.space-chip {
+  display: inline-flex; align-items: baseline; gap: 6px;
+  padding: 3px 10px;
+  font-size: 11.5px; line-height: 1.5;
+  color: var(--sp-ink-2);
+  background: rgba(255, 255, 255, .035);
+  border: 1px solid var(--sp-line);
+  border-radius: 999px;
+}
+.space-chip b { color: var(--sp-se); font-weight: 700; letter-spacing: .3px; }
+.space-intro .note { margin-top: 2px; color: var(--sp-ink-3); }
+
+.space-currencies { display: flex; gap: 10px; flex: 1 1 100%; width: 100%; }
+.space-cur {
+  flex: 1 1 0; min-width: 0; padding: 10px 14px;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.space-cur--se { --sp-cur: var(--sp-se); }
+.space-cur--st { --sp-cur: var(--sp-st); }
+.space-cur-label { color: var(--sp-ink-2); font-size: 11px; letter-spacing: .4px; }
+.space-cur-value {
+  color: var(--sp-cur); font-size: 24px; line-height: 1.2;
+  text-shadow: 0 0 8px color-mix(in srgb, var(--sp-cur) 70%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+.space-cur-rate {
+  color: var(--sp-ink); font-size: 12px; font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.space-cur-sub { color: var(--sp-ink-2); font-size: 10.5px; line-height: 1.45; }
+.space-cur-formula {
+  color: var(--sp-ink-3); font-size: 10px; line-height: 1.45;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+.space-cur-hint { color: var(--sp-ink-3); font-size: 10px; margin-top: 2px; }
+
+/* ══════════════ 02 · 状态行：挑战 | 目标 ══════════════ */
+.space-status-row { gap: 12px; margin: 12px 0 18px; }
+.space-status-card { padding: 12px 14px; }
+.space-status-head h3 { font-size: 14px; color: var(--sp-ink); }
+
+/* 挑战卡：^0.5 的实时对照（两个数都来自 spaceStRate，不是手写） */
+.space-cmp {
+  margin: 8px 0 4px; padding: 7px 10px;
+  background: rgba(255, 255, 255, .028);
+  border: 1px solid var(--sp-line);
+  border-radius: 10px;
+}
+.space-cmp-row {
+  display: flex; justify-content: space-between; gap: 12px;
+  font-size: 11.5px; line-height: 1.75; color: var(--sp-ink-3);
+}
+.space-cmp-row b { color: var(--sp-ink); font-variant-numeric: tabular-nums; }
+.space-cmp-note { margin: 2px 0 0; font-size: 10.5px; line-height: 1.5; color: var(--sp-ink-2); }
+.space-challenge-btn { width: 100%; margin-top: 8px; padding: 9px 12px; font-size: 12.5px; }
+
+/* 目标卡：左六边形环（形）+ 右数字与标尺（数） */
+.space-goal-body { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+.space-goal-info { flex: 1 1 auto; min-width: 0; }
+.space-kv-grid { gap: 2px 16px; }
+.space-progress { height: 8px; margin-top: 10px; }
+.space-progress-ticks {
+  display: flex; justify-content: space-between; gap: 8px;
+  margin-top: 4px; font-size: 10px; color: var(--sp-ink-4);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ══════════════ 03 · 多边形通用骨架 ══════════════ */
+.space-family { margin: 0 0 6px; }
+.space-section-title {
+  margin: 18px 0 8px; font-size: 15px; letter-spacing: .4px;
+  display: flex; align-items: center; gap: 8px;
+}
+.space-section-title::before {
+  content: ""; width: 9px; height: 9px;
+  background: var(--sp-se);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);  /* 六边形小标 */
+}
+.space-family-body {
+  display: grid;
+  grid-template-columns: minmax(250px, 318px) minmax(0, 1fr);
+  gap: 12px; align-items: start;
+}
+.space-family-poly {
+  padding: 12px 12px 10px;
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-line);
+  border-radius: var(--nx-r-plate, 12px);
+}
+.space-poly { margin: 0; }
+.space-poly-canvas {
+  position: relative;
+  width: 100%; max-width: 300px; margin: 0 auto;
+  aspect-ratio: 1 / 1;
+}
+.space-poly-canvas--ring { width: 148px; max-width: 148px; flex: 0 0 auto; }
+.space-poly-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.space-poly-cap {
+  margin: 8px 0 0; font-size: 10.5px; line-height: 1.55; color: var(--sp-ink-2);
+}
+
+/* 覆盖层标签：HTML 文本（比 SVG <text> 清楚、可换行、窄屏好缩） */
+.space-poly-labels { position: absolute; inset: 0; pointer-events: none; }
+.sp-label {
+  position: absolute; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  max-width: 30%; text-align: center;
+  font-size: 10px; line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.sp-label-id { color: var(--sp-ink); font-weight: 700; letter-spacing: .3px; }
+.sp-label-lv { color: var(--sp-se); }
+.sp-label-name {
+  color: var(--sp-ink-2); font-size: 9.5px;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sp-label-st { color: var(--sp-ink-2); font-size: 9.5px; }
+.sp-label--owned .sp-label-st { color: var(--sp-se); }
+.sp-label--ready .sp-label-st { color: var(--sp-ok); }
+.sp-label--deferred .sp-label-id { color: var(--sp-ink-3); }
+
+/* ══════════════ 04 · 六边形雷达（du1~du6） ══════════════ */
+.sp-grid-ring { fill: none; stroke: rgba(255, 255, 255, .07); stroke-width: .6; }
+.sp-grid-ring--outer { stroke: rgba(255, 255, 255, .16); }
+.sp-grid-axis { stroke: rgba(255, 255, 255, .07); stroke-width: .5; }
+/* 现状：实心 + 亮边 */
+.sp-radar-now {
+  fill: color-mix(in srgb, var(--sp-se) 24%, transparent);
+  stroke: var(--sp-se); stroke-width: 1.6; stroke-linejoin: round;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--sp-se) 55%, transparent));
+}
+/* 「把 SE 全押这条能买到哪」：同色系虚线（还没发生 ⇒ 虚） */
+.sp-radar-ref {
+  fill: none;
+  stroke: color-mix(in srgb, var(--sp-se) 62%, #ffffff);
+  stroke-width: 1; stroke-dasharray: 3 2.4; stroke-linejoin: round;
+}
+.sp-radar-dot { fill: #fff; stroke: var(--sp-se); stroke-width: 1; }
+
+/* ══════════════ 05 · 五边形阶梯（du7~du11） ══════════════ */
+.sp-lad-track { fill: none; stroke: rgba(255, 255, 255, .09); stroke-width: .8; }
+.sp-lad-owned {
+  fill: none; stroke: var(--sp-st); stroke-width: 1.8;
+  stroke-linejoin: round; stroke-linecap: round;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--sp-st) 60%, transparent));
+}
+.sp-node { fill: rgba(255, 255, 255, .03); stroke: var(--sp-dim); stroke-width: 1.2; }
+.sp-node--owned { fill: color-mix(in srgb, var(--sp-st) 30%, transparent); stroke: var(--sp-st); }
+.sp-node--ready {
+  fill: color-mix(in srgb, var(--sp-ok) 12%, transparent);
+  stroke: var(--sp-ok); stroke-width: 1.6;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--sp-ok) 60%, transparent));
+}
+.sp-node--poor { stroke: var(--sp-ink-4); }
+.sp-node--deferred { stroke: var(--sp-ink-4); stroke-dasharray: 2.2 1.8; }
+.sp-node--locked { stroke: var(--sp-dim); stroke-dasharray: 1.4 2.2; }
+
+/* ══════════════ 06 · 六边形环（目标进度） ══════════════ */
+.sp-seg { fill: rgba(255, 255, 255, .06); stroke: rgba(255, 255, 255, .05); stroke-width: .5; }
+.sp-seg-fill {
+  fill: var(--sp-se);
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--sp-se) 60%, transparent));
+}
+.space-ring-center {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 1px; pointer-events: none; text-align: center;
+}
+.space-ring-pct {
+  font-size: 19px; line-height: 1.1; color: var(--sp-ink);
+  font-variant-numeric: tabular-nums;
+}
+.space-ring-sub { font-size: 9.5px; color: var(--sp-ink-2); font-variant-numeric: tabular-nums; }
+
+/* ══════════════ 07 · du 卡片（层级：id › 名 › 等级 › 效果 › 说明 › 价格 › 按钮） ══════════════ */
+.space-upgrade-grid { gap: 10px; }
+.space-upg { padding: 10px 11px; gap: 5px; }
+.space-upg--se { --sp-cur: var(--sp-se); }
+.space-upg--st { --sp-cur: var(--sp-st); }
+.space-upg-head { align-items: center; gap: 7px; }
+.space-upg-id {
+  padding: 1px 7px; font-size: 10px; font-weight: 700; letter-spacing: .5px;
+  color: var(--sp-cur);
+  background: color-mix(in srgb, var(--sp-cur) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sp-cur) 42%, transparent);
+  border-radius: 999px;
+}
+.space-upg-name { flex: 1 1 auto; min-width: 0; font-size: 12.5px; color: var(--sp-ink); }
+.space-upg-lv {
+  padding: 1px 8px; font-size: 10.5px; font-weight: 600; white-space: nowrap;
+  color: var(--sp-cur);
+  background: rgba(255, 255, 255, .05);
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+.space-upg-slot { color: var(--sp-ink-3); font-size: 10.5px; }
+/* 效果行：左边是公式（暗），右边是**当前实值**（亮）⇒ 不用心算 n^1.5 */
+.space-upg-effect {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  margin: 1px 0 0; font-size: 11px;
+}
+.space-upg-formula { color: var(--sp-ink-3); }
+.space-upg-now {
+  color: var(--sp-cur); font-weight: 600; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.space-upg-desc { color: var(--sp-ink-2); font-size: 11.5px; line-height: 1.5; min-height: 34px; }
+.space-upg-meta {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  font-size: 11px; color: var(--sp-ink-2);
+  padding-top: 5px; border-top: 1px dashed rgba(255, 255, 255, .07);
+}
+.space-upg-cost { font-variant-numeric: tabular-nums; }
+.space-upg-afford { color: var(--sp-ok); font-weight: 600; white-space: nowrap; }
+.space-upg-btn { width: 100%; margin-top: 4px; padding: 7px 10px; font-size: 12px; }
+.space-upg--owned { border-color: color-mix(in srgb, var(--sp-cur) 45%, var(--sp-line)); }
+.space-upg--deferred { opacity: .62; }
+
+/* ══════════════ 08 · 响应式（1440 / 900 / 390） ══════════════ */
+@media (max-width: 1080px) {
+  .space-family-body { grid-template-columns: 1fr; }
+  .space-family-poly { max-width: 420px; margin: 0 auto; width: 100%; }
+}
+@media (max-width: 760px) {
+  .space-status-row { grid-template-columns: 1fr; }
+  .space-upgrade-grid { grid-template-columns: 1fr; }
+  .space-currencies { width: 100%; flex-direction: column; }
+  .space-cur { min-width: 0; flex: 1 1 auto; }
+  .space-goal-body { flex-direction: column; align-items: stretch; }
+  .space-poly-canvas--ring { margin: 0 auto; }
+}
+@media (max-width: 420px) {
+  .space-cur-value { font-size: 21px; }
+  .space-poly-canvas { max-width: 260px; }
+  .sp-label { max-width: 34%; font-size: 9.5px; }
+  .space-upg-desc { min-height: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-radar-now, .sp-radar-ref, .sp-node, .sp-seg-fill, .sp-lad-owned { filter: none; }
+}

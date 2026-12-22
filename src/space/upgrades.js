@@ -69,6 +69,35 @@ export function spaceCanBuy(state, id, knownCost) {
 }
 
 /**
+ * 当前余额在这一条 du 上**最多能连买几级**（`batchCost` 的闭式反解 + 一次校正）。
+ *   batchCost(n,k) = base·m^n·(m^k − 1)/(m − 1) ≤ B
+ *   ⇒ m^k ≤ 1 + B·(m−1)/(base·m^n)  ⇒  k = ⌊ log_m(1 + X) ⌋
+ * ⚠️ 只用于**显示**（「可买 N 级」/ 雷达虚线外圈），不改价格、不扣款、不写 state。
+ *    闭式取整可能被 log 的舍入带偏 ±1 ⇒ 用真正的 `batchCost` 校正，价格源仍然唯一。
+ */
+export function spaceAffordableLevels(state, id) {
+  const cfg = spaceUpgradeConfig(id);
+  if (!cfg || !cfg.repeatable || cfg.deferred || cfg.pending) return 0;
+  if (!spaceUnlocked(state)) return 0;
+  const mult = D(cfg.costMult ?? 1);
+  if (!mult.gt(1)) return 0;
+  const balance = spaceCurrencyBalance(state, id);
+  if (!balance.gt(0)) return 0;
+  const level = spaceUpgradeLevel(state, id);
+  const limit = Math.max(0, Number.MAX_SAFE_INTEGER - level);
+  if (!(limit > 0)) return 0;
+  const x = balance.mul(mult.sub(1)).div(baseCostOf(cfg, level));
+  if (!x.gt(0) || !x.isFinite()) return 0;
+  const raw = x.add(1).log10().div(mult.log10()).toNumber();
+  if (!Number.isFinite(raw) || !(raw > 0)) return 0;
+  let k = Math.max(0, Math.min(limit, Math.floor(raw)));
+  // 闭式取整 ±1 的舍入风险 ⇒ 用真正的 batchCost 校正（最多各走一步）。
+  while (k > 0 && batchCost(cfg, level, k).gt(balance)) k--;
+  while (k < limit && batchCost(cfg, level, k + 1).lte(balance)) k++;
+  return k;
+}
+
+/**
  * 买一级/一次。
  * @returns {{ok:boolean, reason?:string, cost?:Decimal, level?:number}}
  */
