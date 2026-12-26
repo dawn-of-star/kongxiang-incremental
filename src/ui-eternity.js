@@ -65,6 +65,14 @@ function eternityMilestoneRows() {
   for (const m of ETERNITY_MILESTONES) {
     const node = document.getElementById(`ems-${m.id}`);
     if (!node) continue;
+    // ★ 2026-12-26（MiniMax-M4）：desc 里的 **强调**（em7）原来会原样显示成星号 ✗ ⇒ 一次性转成 <b>
+    //   先转义再替换（desc 来自 config，不是玩家输入）；只在首次建表时跑一次 ✓
+    const txt = node.querySelector?.(".txt");
+    if (txt && String(txt.textContent ?? "").includes("**")) {
+      txt.innerHTML = String(txt.textContent)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+    }
     rows.push({ m, node, need: document.getElementById(`ems-${m.id}-need`) });
   }
   if (rows.length) _msRows = rows;

@@ -1,0 +1,709 @@
+/* ══════════════════════════════════════════════════════════════════════
+   amoled-eternity.css —— 永恒阶段（永恒 / 暗物质 / 七巧板 / 空间膨胀）
+   「现代 · 简洁」覆盖层（MiniMax-M4，2026-12-26）
+
+   ⚠️ 叠加层：必须 <link> 在 amoled.css → amoled-next.css → amoled-next2.css
+      → amoled-pre-eternity.css → amoled-space.css **之后**（最后加载者胜）。
+   ⚠️ 只作用于 #panel-eternity / #panel-darkm / #panel-tangram / #panel-space。
+      作用域全部带 id ⇒ 不需要 !important 就能压过前几层的裸 class 规则；
+      只有少数前层自己带 !important 的地方（.tangram-slot / .tangram-svg）才用 !important。
+   ⚠️ 不改任何 id / 不新增 DOM 依赖：除 `et-stats / et-reset / et-hero / et-upg /
+      et-buy / et-ring-card / et-hint / et-help / et-chal / et-axis-help` 这几个
+      **只加在 index.html 上的 class** 外，全部靠现有结构。
+
+   ── 设计约定（现代简洁）──────────────────────────────────────────────
+     · 一屏只有 3 级层级：① 大数字（20px）② 标签/正文（12–13px）③ 辅助（11px）
+     · 用「面」分区：每个数据组一张卡（surface + 1px 线 + 12px 圆角），卡间 10–14px
+     · 主操作 = 一张带状态的主卡：可买（紫边 + 柔光）/ 不可用（虚线边 + 状态胶囊）
+     · 次要说明全部收进 <details class="et-help">（默认折叠）
+     · 颜色只在三处出现：永恒紫 #b388ff（永恒专属）、绿（已达成/可买）、金（下一条）
+   ══════════════════════════════════════════════════════════════════════ */
+
+#panel-eternity,
+#panel-darkm,
+#panel-tangram,
+#panel-space {
+  --et-r: 12px;
+  --et-r-sm: 9px;
+  --et-line: var(--nx-line, #1e1e28);
+  --et-surface: var(--nx-surface-1, #0d0d13);
+  --et-surface-2: var(--nx-surface-2, #12121a);
+  --et-ink: var(--nx-ink, #e9e9f2);
+  --et-ink-2: var(--nx-ink-2, #9a9aac);
+  --et-ink-3: var(--nx-ink-3, #62626f);
+  --et-accent: var(--eternity-ink, #b388ff);
+  --et-ok: #64dd17;
+  --et-gold: #ffd600;
+}
+
+/* ══════════════ 01 · 小节标题 / 规则条 / 提示条 ══════════════ */
+#panel-eternity h2,
+#panel-darkm h2,
+#panel-tangram h2,
+#panel-space h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 26px 0 12px !important;          /* 压掉行内 style="margin-top:18px" */
+  padding-bottom: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: var(--et-ink-2);
+  border-bottom: 1px solid var(--et-line);
+}
+#panel-eternity h2::before,
+#panel-darkm h2::before,
+#panel-tangram h2::before,
+#panel-space h2::before {
+  content: "";
+  width: 3px;
+  height: 12px;
+  flex: 0 0 auto;
+  border-radius: 2px;
+  background: var(--et-accent);
+  box-shadow: 0 0 8px rgba(179, 136, 255, .55);
+}
+#panel-eternity h2 .badge,
+#panel-tangram h2 .badge {
+  margin-left: auto;
+  font-size: 11px;
+  letter-spacing: .5px;
+  color: var(--et-ink);
+  background: rgba(179, 136, 255, .12);
+  border: 1px solid rgba(179, 136, 255, .35);
+}
+
+/* 规则条：压缩成一行式公式条 */
+#panel-eternity .rule,
+#panel-darkm .rule,
+#panel-tangram .rule {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--et-ink-2);
+  background: linear-gradient(90deg, rgba(179, 136, 255, .10), rgba(179, 136, 255, 0) 72%);
+  border-left: 3px solid var(--et-accent);
+  border-radius: 0 var(--et-r) var(--et-r) 0;
+  box-shadow: none;
+}
+#panel-eternity .rule b,
+#panel-darkm .rule b,
+#panel-tangram .rule b { color: var(--et-ink); }
+
+/* 动态提示（#eternity-hint / #tangram-hint / JS 插入的 #tg-reward-line）→ 一行式信息条 */
+#panel-eternity .note,
+#panel-darkm .note,
+#panel-tangram .note {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--et-ink-2);
+}
+#panel-eternity .et-hint,
+#panel-tangram .et-hint,
+#panel-tangram > .note {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: #e9d9a6;
+  background: rgba(255, 214, 0, .05);
+  border: 1px solid rgba(255, 214, 0, .18);
+  border-radius: var(--et-r-sm);
+}
+#panel-tangram > .note + .note { margin-top: -4px; }
+
+/* ══════════════ 02 · 大数字卡（.et-stats）══════════════ */
+#panel-eternity .et-stats,
+#panel-darkm .et-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+#panel-eternity .et-stats > div,
+#panel-darkm .et-stats > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--et-surface);
+  border: 1px solid var(--et-line);
+  border-radius: var(--et-r);
+}
+#panel-eternity .et-stats > div > span:first-child,
+#panel-darkm .et-stats > div > span:first-child {
+  font-size: 11px;
+  letter-spacing: .5px;
+  color: var(--et-ink-2);
+}
+#panel-eternity .et-stats > div > b,
+#panel-darkm .et-stats > div > b {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--et-ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+/* 第一格（主资源）加重：永恒点 / 暗物质个数 */
+#panel-eternity .et-stats > div:first-child,
+#panel-darkm .et-stats > div:first-child {
+  border-color: rgba(179, 136, 255, .35);
+  background: linear-gradient(180deg, rgba(179, 136, 255, .10), rgba(179, 136, 255, .02));
+}
+
+/* ══════════════ 03 · 主操作卡（永恒 / 永恒增幅 / 获取暗物质）══════════════ */
+/* —— 永恒：name + desc 左，状态胶囊右 —— */
+#panel-eternity .et-hero { margin: 2px 0 4px; }
+#panel-eternity #btn-eternity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name status" "desc status";
+  align-items: center;
+  column-gap: 18px;
+  row-gap: 3px;
+  padding: 16px 18px;
+  text-align: left;
+  color: var(--et-ink-2);
+  background: var(--et-surface);
+  border: 1px solid var(--et-line);
+  border-radius: var(--et-r);
+}
+#panel-eternity #btn-eternity .btn-row { display: contents; }
+#panel-eternity #btn-eternity .btn-name {
+  grid-area: name;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  color: var(--et-ink);
+}
+#panel-eternity #btn-eternity .btn-desc {
+  grid-area: desc;
+  margin: 0;
+  font-size: 12px;
+  color: var(--et-ink-2);
+}
+#panel-eternity #btn-eternity .btn-lv {
+  grid-area: status;
+  margin: 0;
+  padding: 6px 12px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--et-ink-2);
+  border: 1px solid var(--et-line);
+  border-radius: 999px;
+}
+#panel-eternity #btn-eternity:disabled {
+  opacity: 1;
+  cursor: not-allowed;
+  border-style: dashed;
+}
+#panel-eternity #btn-eternity:disabled .btn-name { color: var(--et-ink-2); }
+#panel-eternity #btn-eternity.affordable {
+  color: var(--et-ink);
+  background: linear-gradient(180deg, rgba(179, 136, 255, .18), rgba(179, 136, 255, .04));
+  border: 1px solid var(--et-accent);
+  box-shadow: 0 0 0 1px rgba(179, 136, 255, .22), 0 14px 34px -20px rgba(179, 136, 255, .9);
+}
+#panel-eternity #btn-eternity.affordable .btn-name { color: #fff; }
+#panel-eternity #btn-eternity.affordable .btn-lv {
+  color: #0b0b10;
+  font-weight: 700;
+  background: var(--et-accent);
+  border-color: transparent;
+}
+
+/* —— 升级 / 购买卡：name+lv 左，desc 中，cost 右；买满在卡外右侧 —— */
+#panel-eternity .et-upg .btn-row,
+#panel-darkm .et-buy {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+#panel-eternity #btn-eternity-upg-epMult,
+#panel-darkm #btn-darkm {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "name desc cost" "lv desc cost";
+  align-items: center;
+  column-gap: 16px;
+  row-gap: 2px;
+  padding: 14px 16px;
+  text-align: left;
+  color: var(--et-ink-2);
+  background: var(--et-surface);
+  border: 1px solid var(--et-line);
+  border-radius: var(--et-r);
+}
+#panel-eternity #btn-eternity-upg-epMult .btn-name,
+#panel-darkm #btn-darkm .btn-name { grid-area: name; font-size: 15px; font-weight: 700; color: var(--et-ink); }
+#panel-eternity #btn-eternity-upg-epMult .btn-lv,
+#panel-darkm #btn-darkm .btn-lv { grid-area: lv; margin: 0; font-size: 11px; color: var(--et-ink-3); }
+#panel-eternity #btn-eternity-upg-epMult .btn-desc,
+#panel-darkm #btn-darkm .btn-desc { grid-area: desc; margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--et-ink-2); }
+#panel-eternity #btn-eternity-upg-epMult .btn-cost,
+#panel-darkm #btn-darkm .btn-cost {
+  grid-area: cost;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--et-ink);
+}
+#panel-eternity #btn-eternity-upg-epMult:disabled,
+#panel-darkm #btn-darkm:disabled { opacity: 1; cursor: not-allowed; border-style: dashed; }
+#panel-eternity #btn-eternity-upg-epMult:disabled .btn-cost,
+#panel-darkm #btn-darkm:disabled .btn-cost { color: var(--et-ink-3); }
+#panel-eternity #btn-eternity-upg-epMult.affordable,
+#panel-darkm #btn-darkm.affordable {
+  color: var(--et-ink);
+  border-color: var(--et-accent);
+  background: linear-gradient(180deg, rgba(179, 136, 255, .12), rgba(179, 136, 255, .02));
+  box-shadow: 0 0 0 1px rgba(179, 136, 255, .18);
+}
+#panel-eternity #btn-eternity-upg-epMult.affordable .btn-cost,
+#panel-darkm #btn-darkm.affordable .btn-cost { color: var(--et-accent); text-shadow: none; }
+
+#panel-eternity .et-upg .btn-max,
+#panel-darkm .et-buy .btn-max {
+  flex: 0 0 78px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 6px;
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: var(--et-ink-2);
+  background: var(--et-surface);
+  border: 1px solid var(--et-line);
+  border-radius: var(--et-r);
+}
+#panel-eternity .et-upg .btn-max .n,
+#panel-darkm .et-buy .btn-max .n { display: block; font-size: 18px; font-weight: 700; line-height: 1; color: var(--et-ink); }
+#panel-eternity .et-upg .btn-max.can,
+#panel-darkm .et-buy .btn-max.can { color: var(--et-accent); border-color: rgba(179, 136, 255, .5); }
+#panel-eternity .et-upg .btn-max.can .n,
+#panel-darkm .et-buy .btn-max.can .n { color: var(--et-accent); }
+#panel-eternity .et-upg .btn-max:disabled,
+#panel-darkm .et-buy .btn-max:disabled { opacity: .45; }
+
+/* ══════════════ 04 · 永恒重置清单（.et-reset：标签 + 归零/保留 胶囊）══════════════ */
+#panel-eternity .et-reset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+}
+#panel-eternity .et-reset > div {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  background: var(--et-surface);
+  border: 1px solid var(--et-line);
+  border-radius: var(--et-r-sm);
+}
+#panel-eternity .et-reset > div > span:first-child { font-size: 12px; color: var(--et-ink-2); }
+#panel-eternity .et-reset > div > b {
+  flex: 0 0 auto;
+  padding: 2px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--et-ink-3);
+  background: rgba(255, 255, 255, .04);
+  border: 1px solid var(--et-line);
+  border-radius: 999px;
+}
+/* ⚠️ `.rainbow`（amoled.css:851）是「渐变裁进文字 + color: transparent」⇒ 必须整套复位，否则胶囊里的字是空的 */
+#panel-eternity .et-reset > div > b.rainbow {
+  color: var(--et-ok);
+  -webkit-text-fill-color: currentColor;
+  background: rgba(100, 221, 23, .08);
+  background-clip: border-box;
+  -webkit-background-clip: border-box;
+  animation: none;
+  border-color: rgba(100, 221, 23, .35);
+}
+#panel-eternity .et-reset > div > b.glow-etern {
+  color: var(--et-accent);
+  background: rgba(179, 136, 255, .10);
+  border-color: rgba(179, 136, 255, .4);
+  text-shadow: none;
+}
+
+/* ══════════════ 05 · 永恒里程碑（两列卡片 + 序号圆点）══════════════ */
+#panel-eternity .ms-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  counter-reset: etms;
+}
+#panel-eternity .ms {
+  counter-increment: etms;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "dot txt" "dot need";
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 2px;
+  padding: 10px 12px;
+  background: var(--et-surface);
+  border: 1px solid var(--et-line);
+  border-left: 3px solid var(--et-line);
+  border-radius: var(--et-r-sm);
+  transition: none;
+}
+#panel-eternity .ms:hover { background: var(--et-surface-2); }
+#panel-eternity .ms .dot {
+  grid-area: dot;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .05);
+  box-shadow: none;
+}
+#panel-eternity .ms .dot::after {
+  content: counter(etms);                 /* 序号 1..8 = em1..em8（顺序与 need 一致）*/
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--et-ink-3);
+}
+#panel-eternity .ms .txt { grid-area: txt; font-size: 12.5px; line-height: 1.5; color: var(--et-ink-2); }
+#panel-eternity .ms .txt b { color: var(--et-ink); font-weight: 700; }
+#panel-eternity .ms .need { grid-area: need; font-size: 11px; white-space: normal; color: var(--et-ink-3); }
+#panel-eternity .ms.done {
+  background: rgba(100, 221, 23, .045);
+  border-color: rgba(100, 221, 23, .20);
+  border-left-color: var(--et-ok);
+  box-shadow: none;
+}
+#panel-eternity .ms.done .dot { background: rgba(100, 221, 23, .16); }
+#panel-eternity .ms.done .dot::after { color: #9be86a; }
+#panel-eternity .ms.done .txt { color: var(--et-ink); }
+#panel-eternity .ms.done .need { color: #86c46a; }
+#panel-eternity .ms.next {
+  background: rgba(255, 214, 0, .05);
+  border-color: rgba(255, 214, 0, .28);
+  border-left-color: var(--et-gold);
+  box-shadow: none;
+}
+#panel-eternity .ms.next .dot { background: rgba(255, 214, 0, .18); }
+#panel-eternity .ms.next .dot::after { color: var(--et-gold); }
+#panel-eternity .ms.next .need { color: var(--et-gold); }
+
+/* ══════════════ 06 · 折叠说明（details.et-help）══════════════ */
+#panel-eternity details.et-help,
+#panel-darkm details.et-help,
+#panel-tangram details.et-help {
+  margin: 10px 0 0;
+  background: rgba(255, 255, 255, .015);
+  border: 1px solid var(--et-line);
+  border-radius: var(--et-r-sm);
+}
+#panel-eternity details.et-help > summary,
+#panel-darkm details.et-help > summary,
+#panel-tangram details.et-help > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 11.5px;
+  letter-spacing: .5px;
+  color: var(--et-ink-2);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+#panel-eternity details.et-help > summary::-webkit-details-marker,
+#panel-darkm details.et-help > summary::-webkit-details-marker,
+#panel-tangram details.et-help > summary::-webkit-details-marker { display: none; }
+#panel-eternity details.et-help > summary::before,
+#panel-darkm details.et-help > summary::before,
+#panel-tangram details.et-help > summary::before {
+  content: "+";
+  width: 12px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--et-ink-3);
+}
+#panel-eternity details.et-help[open] > summary::before,
+#panel-darkm details.et-help[open] > summary::before,
+#panel-tangram details.et-help[open] > summary::before { content: "-"; }
+#panel-eternity details.et-help > .note,
+#panel-darkm details.et-help > .note,
+#panel-tangram details.et-help > .note { margin: 0; padding: 0 12px 10px; }
+#panel-tangram details.et-help > .detail { margin: 0; padding: 0 12px 12px; }
+
+/* ══════════════ 07 · 暗物质：相变仪环卡 ══════════════ */
+#panel-darkm .et-ring-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  background: var(--et-surface);
+  border: 1px solid var(--et-line);
+  border-radius: var(--et-r);
+}
+#panel-darkm .ring-wrap { width: 104px; height: 104px; filter: none; }
+#panel-darkm .ring-track { stroke: #1a1a22; }
+#panel-darkm .ring-fill {
+  stroke: var(--et-accent);
+  filter: drop-shadow(0 0 5px rgba(179, 136, 255, .55));
+}
+#panel-darkm .ring-label b { font-size: 17px; font-weight: 700; color: var(--et-ink); }
+#panel-darkm .ring-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 22px;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+#panel-darkm .ring-info > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, .06);
+}
+#panel-darkm .ring-info > div:first-child { grid-column: 1 / -1; }
+#panel-darkm .ring-info > div:first-child b { color: var(--et-accent); }
+#panel-darkm .ring-info span { color: var(--et-ink-2); }
+#panel-darkm .ring-info b { color: var(--et-ink); font-variant-numeric: tabular-nums; }
+
+/* ══════════════ 08 · 七巧板 ══════════════ */
+/* —— 棋盘：加一块底板，线更清楚，缺口提示调淡 —— */
+#panel-tangram .tangram-board { gap: 14px; }
+#panel-tangram .tangram-svg {
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(179, 136, 255, .05), rgba(179, 136, 255, 0) 60%),
+    var(--et-surface);
+  border: 1px solid var(--et-line);
+  border-radius: var(--et-r);
+}
+#panel-tangram .tg-frame { stroke: var(--et-ink-3); stroke-width: 0.5; }
+#panel-tangram .tg-axis { stroke: var(--et-ink-3); stroke-width: 0.6; }
+#panel-tangram .tg-cov { stroke: var(--et-accent); stroke-width: 1.8; }
+#panel-tangram .tg-missing-cell {
+  fill: rgba(255, 90, 90, .10);
+  stroke: rgba(255, 120, 120, .34);
+  stroke-width: 0.4;
+}
+#panel-tangram .tg-piece-poly { fill: rgba(179, 136, 255, .28) !important; stroke: var(--et-accent) !important; stroke-width: 0.5 !important; }
+#panel-tangram .tg-piece-poly.tg-overlap { fill: rgba(255, 80, 80, .40) !important; stroke: #ff5a5a !important; }
+#panel-tangram .tg-piece-poly.tg-selected { stroke: #7cf !important; stroke-width: 2.5 !important; }
+
+/* —— 三轴读数：4 张小卡 —— */
+#panel-tangram .tangram-axes {
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+#panel-tangram .tangram-axes > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 11px;
+  background: var(--et-surface);
+  border: 1px solid var(--et-line);
+  border-radius: var(--et-r-sm);
+}
+#panel-tangram .tangram-axes span { font-size: 11px; color: var(--et-ink-2); }
+#panel-tangram .tangram-axes b {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--et-ink);
+  font-variant-numeric: tabular-nums;
+}
+/* JS 把读数拆成 <span class="tg-ax-k">/</span><span class="tg-ax-v"> 后生效（见 patch-js）*/
+#panel-tangram .tangram-axes b .tg-ax-k { margin-right: 3px; font-weight: 400; color: var(--et-ink-3); }
+#panel-tangram .tangram-axes b .tg-ax-v { color: var(--et-ink); }
+#panel-tangram .tangram-axes b .tg-ax-v.is-bonus { color: var(--et-accent); }
+#panel-tangram .tangram-axes b .tg-ax-sep { margin: 0 5px; color: var(--et-ink-3); }
+
+/* —— 右列：统一成卡片 —— */
+#panel-tangram .tangram-side { gap: 10px; }
+#panel-tangram .tangram-side > .tg-radar-box,
+#panel-tangram .tangram-side > #tg-acq-card,
+#panel-tangram .tangram-side > .tangram-tray,
+#panel-tangram .tangram-side > .tg-controls {
+  padding: 10px;
+  background: var(--et-surface);
+  border: 1px solid var(--et-line);
+  border-radius: var(--et-r);
+}
+#panel-tangram .tg-radar { max-width: 190px; }
+#panel-tangram .tg-radar-cap { margin-top: 6px; font-size: 11.5px; color: var(--et-ink-2); }
+
+/* 获取巧板 */
+#panel-tangram #tg-acq-card .tg-acq-title { font-size: 12px; font-weight: 700; color: var(--et-ink); }
+#panel-tangram #tg-acq-card .tg-acq-title .dim { font-weight: 400; color: var(--et-ink-2); }
+#panel-tangram .tg-acq-bar { height: 6px; margin: 6px 0 8px; background: rgba(255, 255, 255, .06); border-radius: 3px; }
+#panel-tangram .tg-acq-bar > i { background: var(--et-accent); }
+#panel-tangram .tg-acq-row { gap: 6px; }
+#panel-tangram .tg-acq-row > .btn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 8px 6px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--et-ink);
+  background: var(--et-surface-2);
+  border: 1px solid var(--et-line);
+  border-radius: var(--et-r-sm);
+}
+#panel-tangram .tg-acq-row > span.dim { flex: 1 1 100%; font-size: 11px; text-align: center; color: var(--et-ink-2); }
+
+/* 控制条（JS 补上 .tg-controls class 后走 4 列网格）*/
+#panel-tangram .tg-controls {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+#panel-tangram .tg-controls > .btn {
+  width: auto;
+  min-width: 0;
+  padding: 8px 2px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--et-ink-2);
+  background: var(--et-surface-2);
+  border: 1px solid var(--et-line);
+  border-radius: var(--et-r-sm);
+}
+
+/* 托盘 */
+#panel-tangram .tangram-side .tangram-tray { display: block !important; border-style: solid; }
+#panel-tangram .tangram-tray-title { margin-bottom: 8px; font-size: 11px; letter-spacing: 1px; color: var(--et-ink-2); }
+#panel-tangram .tangram-side .tangram-slots { gap: 6px !important; }
+#panel-tangram .tangram-slot {
+  min-height: 68px !important;
+  height: 68px !important;
+  padding: 6px 4px !important;
+  font-size: 11px;
+  color: var(--et-ink-2);
+  background: rgba(255, 255, 255, .02);
+  border: 1px solid var(--et-line);
+  border-radius: var(--et-r-sm);
+}
+#panel-tangram .tangram-slot > svg { width: 40px !important; height: 30px !important; }
+#panel-tangram .tangram-slot > span { font-size: 11.5px; color: inherit; }
+#panel-tangram .tangram-slot[data-owned="1"] {
+  color: var(--et-ink);
+  background: rgba(179, 136, 255, .08);
+  border-color: rgba(179, 136, 255, .45);
+  box-shadow: none;
+}
+
+/* 拼装挑战 */
+#panel-tangram .et-chal { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 14px; }
+#panel-tangram .et-chal > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 11px 13px;
+  background: var(--et-surface);
+  border: 1px solid var(--et-line);
+  border-radius: var(--et-r);
+}
+#panel-tangram .et-chal > div > span:first-child { font-size: 11px; color: var(--et-ink-2); }
+#panel-tangram .et-chal > div > b { font-size: 13px; font-weight: 600; color: var(--et-ink); }
+#panel-tangram .et-chal > .et-chal-act { flex-direction: row; align-items: center; gap: 10px; }
+#panel-tangram #tg-chal-confirm {
+  padding: 8px 16px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0b0b10;
+  background: var(--et-accent);
+  border: 1px solid transparent;
+  border-radius: var(--et-r-sm);
+}
+#panel-tangram #tg-chal-hint { font-size: 11.5px; color: var(--et-ink-2); }
+
+/* 奖励表 */
+#panel-tangram .tg-reward-table { margin: 6px 0 12px; font-size: 12px; border: 1px solid var(--et-line); border-radius: var(--et-r); }
+#panel-tangram .tg-reward-table th { padding: 8px 10px; font-size: 11px; letter-spacing: 1px; color: var(--et-ink-2); background: rgba(255, 255, 255, .04); }
+#panel-tangram .tg-reward-table td { padding: 8px 10px; color: var(--et-ink-2); border-color: rgba(255, 255, 255, .05); }
+#panel-tangram .tg-reward-table td:first-child { font-weight: 600; color: var(--et-accent); }
+#panel-tangram .tg-reward-table tr.is-active > td { background: rgba(179, 136, 255, .13); color: var(--et-ink); font-weight: 500; }
+#panel-tangram .tg-reward-table tr.is-active > td:first-child { background: rgba(179, 136, 255, .24); color: #fff; font-weight: 700; }
+
+/* ══════════════ 09 · 空间膨胀：只做样式统一（不碰 .space-* 结构）══════════════ */
+#panel-space .note { color: var(--et-ink-2); }
+
+/* ══════════════ 10 · 响应式 ══════════════ */
+@media (max-width: 900px) {
+  #panel-tangram .tangram-axes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  #panel-eternity .ms-list { grid-template-columns: minmax(0, 1fr); }
+  #panel-eternity .et-reset { grid-template-columns: minmax(0, 1fr); }
+  #panel-darkm .et-ring-card { flex-direction: column; align-items: stretch; gap: 12px; }
+  #panel-darkm .ring-wrap { margin: 0 auto; }
+  #panel-darkm .ring-info { grid-template-columns: minmax(0, 1fr); }
+  #panel-eternity #btn-eternity-upg-epMult,
+  #panel-darkm #btn-darkm {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "name cost" "lv cost" "desc desc";
+    row-gap: 4px;
+  }
+  #panel-eternity #btn-eternity-upg-epMult .btn-desc,
+  #panel-darkm #btn-darkm .btn-desc { margin-top: 2px; }
+}
+@media (max-width: 480px) {
+  #panel-eternity h2,
+  #panel-darkm h2,
+  #panel-tangram h2,
+  #panel-space h2 { margin-top: 22px !important; letter-spacing: 1.5px; }
+  #panel-eternity .et-stats,
+  #panel-darkm .et-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  #panel-eternity .et-stats > div > b,
+  #panel-darkm .et-stats > div > b { font-size: 17px; }
+  #panel-eternity #btn-eternity {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "name" "desc" "status";
+    row-gap: 8px;
+    padding: 14px;
+  }
+  #panel-eternity #btn-eternity .btn-lv { justify-self: start; }
+  #panel-eternity .et-upg .btn-max,
+  #panel-darkm .et-buy .btn-max { flex-basis: 64px; }
+  #panel-tangram .tg-controls { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  #panel-tangram .tg-controls > .btn { font-size: 11.5px; padding: 8px 0; }
+  #panel-tangram .tangram-axes { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ══════════════ 11 · 降低动效 ══════════════ */
+@media (prefers-reduced-motion: reduce) {
+  #panel-eternity *, #panel-darkm *, #panel-tangram *, #panel-space * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

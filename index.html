@@ -8,6 +8,8 @@
 <link rel="stylesheet" href="./css/amoled-next.css">
 <link rel="stylesheet" href="./css/amoled-next2.css">
 <link rel="stylesheet" href="./css/amoled-space.css">
+  <!-- 2026-12-26（MiniMax-M4）：永恒 / 暗物质 / 七巧板 / 空间膨胀 的现代简洁覆盖层（必须最后加载） -->
+  <link rel="stylesheet" href="./css/amoled-eternity.css">
 <!--
   这里**不需要** <script src="dist/break_eternity.min.js"> 了。
   新的 src/ 是原生 ES 模块，直接 import dist 里的 ESM 版本：
@@ -836,7 +838,7 @@
               <b>额外的暗能量倍率</b>（落在加法区）
             </p>
 
-            <div class="detail" style="margin-bottom:12px">
+            <div class="detail et-stats">
               <div><span>暗物质个数</span><b id="darkm-count" class="glow-etern">0</b></div>
               <div><span>下一个价格</span><b id="darkm-price">—</b></div>
               <div><span>当前永恒点</span><b id="darkm-ep">0</b></div>
@@ -850,7 +852,7 @@
                    第二台**没有累加器**（转化是瞬时的）⇒ 环显示的是
                    **当前转化值相对效果封顶的对数进度**（0% = 本轮余额还没长起来，
                    100% = 撞上 effectCap）。它**每次大坍缩都会归零重扫** ✓ -->
-            <div class="ring-row">
+            <div class="ring-row et-ring-card">
               <div class="ring-wrap" id="darkm-ring-wrap" title="当前转化值相对「转化值上限」的对数进度；每次大坍缩后归零重扫">
                 <svg class="ring" viewBox="0 0 100 100" aria-hidden="true">
                   <circle class="ring-track" cx="50" cy="50" r="42" fill="none"></circle>
@@ -866,13 +868,13 @@
               </div>
             </div>
 
-            <div class="detail" style="margin-bottom:12px">
+            <div class="detail et-stats">
               <div><span>转化值上限</span><b id="darkm-target">×1.00</b></div>
               <div><span>当前转化值</span><b id="darkm-effect" class="glow-etern">×1.00</b></div>
               <div><span>加进加法区</span><b id="darkm-term">+0.00</b></div>
             </div>
 
-            <div class="btn-row">
+            <div class="btn-row et-buy">
               <button class="btn zone" id="btn-darkm" style="--zone:#b388ff" disabled>
                 <span class="btn-name">获取暗物质</span>
                 <span class="btn-lv" id="darkm-status">需要 1 永恒点</span>
@@ -884,15 +886,18 @@
               </button>
             </div>
 
-            <p class="note">
-              第二台相变仪的速度 = <b>第一台速率的 ^0.01</b> × <b>暗物质个数 ^0.25</b>。
-              0.01 次方是「压缩机」—— 第一台速率再大，第二台的速度也只在 1~1000 之间。
-              转化效率 = <b>速度 ÷ 效率基准</b>（封顶 100%）；效率越高，能把暗能量转出的倍率越多。
-            </p>
-            <p class="note">
-              <b>转化值上限</b>由当前 <b>暗能量余额</b> 与暗物质个数共同决定（余额越深、个数越多 ⇒ 上限越高）。
-              它<b>只在本轮有效</b>：大坍缩 / 永恒会把暗能量余额重置，上限随之回到起点。
-            </p>
+            <details class="et-help">
+              <summary>机制说明</summary>
+              <p class="note">
+                第二台相变仪的速度 = <b>第一台速率的 ^0.01</b> × <b>暗物质个数 ^0.25</b>。
+                0.01 次方是「压缩机」—— 第一台速率再大，第二台的速度也只在 1~1000 之间。
+                转化效率 = <b>速度 ÷ 效率基准</b>（封顶 100%）；效率越高，能把暗能量转出的倍率越多。
+              </p>
+              <p class="note">
+                <b>转化值上限</b>由当前 <b>暗能量余额</b> 与暗物质个数共同决定（余额越深、个数越多 ⇒ 上限越高）。
+                它<b>只在本轮有效</b>：大坍缩 / 永恒会把暗能量余额重置，上限随之回到起点。
+              </p>
+            </details>
           </div>
         </div>
 
@@ -1102,7 +1107,7 @@
             <b>七巧板</b>：与 <b>em8（第 8 次永恒）</b> 同时解锁 ｜
             用板块<b>覆盖</b>正方形三条线的比例换取加成（边 / 点 / 面覆盖都算）
           </p>
-          <p class="note" id="tangram-hint"></p>
+          <p class="note et-hint" id="tangram-hint"></p>
 
           <!-- 2026 用户指定版式：左右布局 ——
                左 = 坐标轴（目标正方形 ＋ 三条线 ＋ 覆盖率）｜右 = 巧板托盘（约占 15%）
@@ -1205,39 +1210,43 @@
                现在：这里关掉 `.tangram-wrap`，下面的 h2/detail 才是**整行**的全宽内容 ✓ -->
           </div>
 
-          <h2>三条轴（覆盖率 → 加成）</h2>
-          <div class="detail" style="margin-bottom:12px">
-            <div><span>纵轴 · 右边缘</span><b>免费 ZPE 引擎 10 → <b>1e7</b> 级</b></div>
-            <div><span>横轴 · 上边缘</span><b>熵→粒子 10:1 → <b>1:1e16</b></b></div>
-            <div><span>斜轴 · 主对角线</span><b>计数频率 每级 +5% → <b>+5e4%</b></b></div>
-            <div><span>说明</span><b>每轴三读数 = 「覆盖 ｜ 加成进度（对数）｜ 当前加成」</b></div>
-          </div>
+          <details class="et-help">
+            <summary>三条轴分别加什么</summary>
+            <div class="detail et-axis-help">
+              <div><span>纵轴 · 右边缘</span><b>免费 ZPE 引擎 10 → <b>1e7</b> 级</b></div>
+              <div><span>横轴 · 上边缘</span><b>熵→粒子 10:1 → <b>1:1e16</b></b></div>
+              <div><span>斜轴 · 主对角线</span><b>计数频率 每级 +5% → <b>+5e4%</b></b></div>
+              <div><span>读数</span><b>覆盖 ｜ 加成进度（对数）｜ 当前加成</b></div>
+            </div>
+          </details>
 
           <h2>拼装挑战</h2>
-          <div class="detail" style="margin-bottom:12px">
+          <div class="detail et-chal">
             <div><span>当前题目</span><b id="tangram-chal-need">—</b></div>
-            <div><span>题目预览</span><b class="dim">点棋盘右上角「看题目」展开</b></div>
             <div><span>进度</span><b id="tangram-chal-progress">—</b></div>
-            <div><span>完成</span><b>
+            <div class="et-chal-act">
               <button class="btn btn-small" id="tg-chal-confirm" style="width:auto">确认完成</button>
-              <span class="dim" id="tg-chal-hint" style="font-size:11px"></span>
-            </b></div>
+              <span class="dim" id="tg-chal-hint"></span>
+            </div>
           </div>
 
-          <p class="note">
+          <details class="et-help">
+            <summary>操作说明</summary>
+            <p class="note">
             <b>已实装</b>：七块可<b>自由拖拽</b>（可拖出边框/目标，松手吸附 0.2 格，拖拽中 R 旋转 / F 翻转，绕自身中心）；
             拖丢/找不到时点「重置棋盘」——七块会回到左侧 4×4 加成区，铺满三轴，不叠不丢；
             左下是摆位原点；右上角是三条加成轴的交点（加成原点，不画标记）；
             概率获取（2% + 保底）与足量兑换；<b>6 档 × 6 关</b>拼装挑战（题目顺序进入时定一次，随时空层重置）。
             设计与实装清单见 <b>docs/TANGRAM.md</b>
           </p>
+          </details>
 
           <!-- ══════════════════════════════════════════════════════════════
                ★★★ 2026-10-22（用户：「拼装挑战的所有奖励请在**最下方**以**表格**列出」）
                ⚠️ 数值必须与 `src/tangram.js::TANGRAM_CHALLENGE_REWARDS` 一致
                   ⇒ `tools/tangram-lab.mjs` 有断言盯着这张表的关键数字 ✓
                ══════════════════════════════════════════════════════════════ -->
-          <h2>拼装挑战 · 全部奖励一览</h2>
+          <h2>全部奖励一览</h2>
           <table class="tg-reward-table">
             <thead>
               <tr><th>奖励</th><th>解锁条件</th><th>数值</th><th>作用点</th></tr>
@@ -1268,20 +1277,20 @@
         <div class="tab-panel" id="panel-eternity" hidden>
 
           <!-- ★★★ 2025（用户裁定）：**锁定块已删除**，内容常显（见量子页的说明） ✓ -->
-          <p class="note" id="eternity-hint" hidden></p>
+          <p class="note et-hint" id="eternity-hint" hidden></p>
 
           <div id="eternity-content">
             <p class="rule">
               无限点 <b id="eternity-need-inline">1.78e308</b> → <b>永恒</b>（手动触发）｜永恒点 = <b>5^(log10(IP)/308 − 0.7)</b>
               <span id="eternity-progress"></span>
             </p>
-            <div class="detail" style="margin-bottom:12px">
+            <div class="detail et-stats">
               <div><span>永恒点</span><b id="val-eternity" class="glow-etern">0</b></div>
               <div><span>本次收益</span><b id="eternity-gain" class="glow-etern">0</b></div>
               <div><span>已永恒</span><b id="eternity-count">0</b></div>
             </div>
-                        <div class="btn-main">
-              <button class="btn zone" id="btn-eternity" style="--zone:var(--eternity)" disabled>
+            <div class="btn-main et-hero">
+              <button class="btn zone et-hero-btn" id="btn-eternity" style="--zone:var(--eternity)" disabled>
                 <div class="btn-row">
                   <span class="btn-name">永恒</span>
                   <span class="btn-lv" id="eternity-status">需要 1.78e308 无限点</span>
@@ -1290,8 +1299,8 @@
               </button>
             </div>
 
-            <h2 style="margin-top:18px">永恒重置</h2>
-            <div class="detail">
+            <h2>永恒重置</h2>
+            <div class="detail et-reset">
               <div><span>物质 / 粒子 / 熵 / 熵阱</span><b>归零</b></div>
               <div><span>三条主升级 / ZPE / 暗能量 / 量子</span><b>归零</b></div>
               <div><span>无限点 / 全部 ∞ 升级 / 档位</span><b>归零</b></div>
@@ -1311,8 +1320,8 @@
             <!-- ★★★ 2025 新实现：「将最终获得的永恒点 *5（价格初始 1ep，每次购买后 *5）」
                  ⚠️ 数值与按钮文案都由 ui.js 的 renderEternity 从公式推导，**不在这里写死** ✗
                  （本项目"显示 ≠ 实发"的头号成因就是同一个数写两遍）-->
-            <h2 style="margin-top:18px">永恒升级</h2>
-            <div class="stack">
+            <h2>永恒升级</h2>
+            <div class="stack et-upg">
               <div class="btn-row">
                 <button class="btn" id="btn-eternity-upg-epMult">
                   <span class="btn-name">永恒增幅</span>
@@ -1325,21 +1334,24 @@
                 </button>
               </div>
             </div>
-            <p class="note">
-              价格从 <b>1</b> 起分段上涨（前期每级 ×5，价格越高涨得越快），效果 <b>5^等级</b> 乘在
-              <b>最终获得的永恒点</b>上。永恒升级<b>不随永恒重置</b>。
-            </p>
+            <details class="et-help">
+              <summary>价格与效果</summary>
+              <p class="note">
+                价格从 <b>1</b> 起分段上涨（前期每级 ×5，价格越高涨得越快），效果 <b>5^等级</b> 乘在
+                <b>最终获得的永恒点</b>上。永恒升级<b>不随永恒重置</b>。
+              </p>
+            </details>
 
             <!-- ══════════ 永恒里程碑（设计稿 36~44 行）══════════ -->
-            <h2 style="margin-top:18px">永恒里程碑 <span class="badge" id="eternity-ms-badge">0 / 8</span></h2>
+            <h2>永恒里程碑 <span class="badge" id="eternity-ms-badge">0 / 8</span></h2>
             <div class="ms-list" id="eternity-milestone-list"></div>
-            <p class="note">
-              按<b>永恒次数</b>逐条解锁（第 N 次永恒 ⇒ 前 N 条一起生效），<b>永不重置</b>。
-            </p>
-
-            <p class="note">
-              本层<b>没有</b>「到 1e308.25 强制坍缩」那种硬顶机制 —— 与物质层不同，永恒是<b>手动</b>触发的。
-            </p>
+            <details class="et-help">
+              <summary>里程碑规则</summary>
+              <p class="note">
+                按<b>永恒次数</b>逐条解锁（第 N 次永恒 ⇒ 前 N 条一起生效），<b>永不重置</b>。
+                本层<b>没有</b>「到 1e308.25 强制坍缩」那种硬顶机制 —— 与物质层不同，永恒是<b>手动</b>触发的。
+              </p>
+            </details>
           </div>
         </div>
 

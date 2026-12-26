@@ -247,10 +247,20 @@ safePaint("tangram-preview", () => paintChallengePreview(st));
       const node = el["tangram-cov-" + r.id];
       if (!node) continue;
       const prog = Math.max(0, Math.min(1, Math.log10(Math.max(r.cur, r.lo) / r.lo) / Math.log10(r.hi / r.lo)));
-      node.textContent = "覆盖 " + (r.cov * 100).toFixed(1) + "%"
-        + " ｜ 加成进度 " + (prog * 100).toFixed(0) + "%"
-        + " ｜ " + r.txt(r.cur);
-      radar.push({ id: r.id, cov: r.cov, prog, text: node.textContent });
+      const covTxt = (r.cov * 100).toFixed(1) + "%";
+      const progTxt = (prog * 100).toFixed(0) + "%";
+      const bonusTxt = r.txt(r.cur);
+      const plain = "覆盖 " + covTxt + " ｜ 加成进度 " + progTxt + " ｜ " + bonusTxt;
+      // ★ 2026-12-26（MiniMax-M4）：三段读数拆成「标签 + 数值」小片（数值列才能对齐、末段加成可单独上色）
+      //   ⚠️ 只在字符串变了才写 DOM（每 50ms 一帧，不能每帧重建 innerHTML）✓
+      if (node.dataset.tgAx !== plain) {
+        node.dataset.tgAx = plain;
+        node.innerHTML =
+          '<span class="tg-ax-k">覆盖</span><span class="tg-ax-v">' + covTxt + '</span>'
+          + '<span class="tg-ax-sep">｜</span><span class="tg-ax-k">加成进度</span><span class="tg-ax-v">' + progTxt + '</span>'
+          + '<span class="tg-ax-sep">｜</span><span class="tg-ax-v is-bonus">' + bonusTxt + '</span>';
+      }
+      radar.push({ id: r.id, cov: r.cov, prog, text: plain });
     }
     // ★ 2026-12-22：三轴多边形雷达（只在值变化时写属性）
     safePaint("tangram-radar", () => paintTangramRadar(radar));
@@ -387,7 +397,7 @@ function buildTangramControlBar(st) {
     if (host) {
       tgBarBuilt = true;
       const bar = document.createElement("div");
-      bar.style.cssText = "display:flex;flex-wrap:wrap;gap:4px;margin:8px 0";
+      bar.className = "tg-controls";   // ★ 2026-12-26（MiniMax-M4）：接上 amoled.css 里一直没生效的 4 列网格
       const mk = (label, fn) => {
         const b = document.createElement("button");
         b.className = "btn btn-small";
